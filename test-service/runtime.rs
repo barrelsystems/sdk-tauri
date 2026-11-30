@@ -126,7 +126,7 @@ fn run_adapter_thread(
         let update_feed_url = mock_server.update_url();
 
         let config = InitConfig {
-            credential: "test-service".to_string(),
+            project_token: "test-service".to_string(),
             base_url: Some(config.check_in_base_url),
             debug: config.debug.unwrap_or(false),
             updates: tauri_plugin_barrel_kit::updates::Config {

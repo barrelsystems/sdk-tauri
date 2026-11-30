@@ -14,7 +14,7 @@ pub struct BackendConnection<'a> {
     /// The check-in endpoint's base URL.
     pub base_url: &'a str,
     /// Sent as a bearer token.
-    pub credential: &'a str,
+    pub project_token: &'a str,
     /// Stable per-install identifier.
     pub installation_id: &'a str,
 }
@@ -54,6 +54,10 @@ pub enum WireBufferedFact {
     #[serde(rename = "lifecycleState")]
     LifecycleState {
         state: UpdateState,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        target_version: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        channel: Option<String>,
         first_observed_at: String,
         last_observed_at: String,
         occurrence_count: u32,
@@ -61,8 +65,20 @@ pub enum WireBufferedFact {
     #[serde(rename = "updateError")]
     UpdateError {
         phase: Phase,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        target_version: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        channel: Option<String>,
         failure_mode: UpdateFailureMode,
         platform_code: String,
+        first_observed_at: String,
+        last_observed_at: String,
+        occurrence_count: u32,
+    },
+    #[serde(rename = "targetVersion")]
+    TargetVersion {
+        target_version: String,
+        channel: String,
         first_observed_at: String,
         last_observed_at: String,
         occurrence_count: u32,
@@ -72,26 +88,48 @@ pub enum WireBufferedFact {
 impl From<&BufferedFact> for WireBufferedFact {
     fn from(fact: &BufferedFact) -> Self {
         match fact {
+            BufferedFact::TargetVersion {
+                target_version,
+                channel,
+                first_observed_at,
+                last_observed_at,
+                occurrence_count,
+                ..
+            } => Self::TargetVersion {
+                target_version: target_version.clone(),
+                channel: channel.clone(),
+                first_observed_at: first_observed_at.clone(),
+                last_observed_at: last_observed_at.clone(),
+                occurrence_count: *occurrence_count,
+            },
             BufferedFact::LifecycleState {
                 state,
+                target_version,
+                channel,
                 first_observed_at,
                 last_observed_at,
                 occurrence_count,
                 ..
             } => WireBufferedFact::LifecycleState {
                 state: state.clone(),
+                target_version: target_version.clone(),
+                channel: channel.clone(),
                 first_observed_at: first_observed_at.clone(),
                 last_observed_at: last_observed_at.clone(),
                 occurrence_count: *occurrence_count,
             },
             BufferedFact::UpdateError {
                 failure,
+                target_version,
+                channel,
                 first_observed_at,
                 last_observed_at,
                 occurrence_count,
                 ..
             } => WireBufferedFact::UpdateError {
                 phase: failure.phase,
+                target_version: target_version.clone(),
+                channel: channel.clone(),
                 failure_mode: failure.failure_mode,
                 platform_code: failure.platform_code.clone(),
                 first_observed_at: first_observed_at.clone(),

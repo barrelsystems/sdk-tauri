@@ -1,8 +1,9 @@
 /// Shared SDK connection settings and update behavior.
 #[derive(Debug, Clone, Default)]
 pub struct InitConfig {
-    /// Project SDK credential.
-    pub credential: String,
+    /// Non-secret value identifying which Barrel project this install's
+    /// check-ins belong to. Safe to embed in a distributed binary.
+    pub project_token: String,
     /// Override the reporting endpoint.
     pub base_url: Option<String>,
     /// Enable diagnostic logging.

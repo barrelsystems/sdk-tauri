@@ -59,7 +59,7 @@ pub async fn run_child(config: String) {
     test_service::runtime::configure(config.directory, "").expect("probe storage");
     let app = tauri::test::mock_builder()
         .barrel_kit(InitConfig {
-            credential: "test-service".into(),
+            project_token: "test-service".into(),
             base_url: Some("http://127.0.0.1:0".into()),
             updates: tauri_plugin_barrel_kit::updates::Config {
                 auto_download: Some(false),

@@ -29,6 +29,10 @@ pub enum BufferedFact {
     LifecycleState {
         #[serde(skip, default = "uuid::Uuid::new_v4")]
         observation_id: uuid::Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target_version: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        channel: Option<String>,
         state: UpdateState,
         first_observed_at: String,
         last_observed_at: String,
@@ -38,8 +42,22 @@ pub enum BufferedFact {
     UpdateError {
         #[serde(skip, default = "uuid::Uuid::new_v4")]
         observation_id: uuid::Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target_version: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        channel: Option<String>,
         #[serde(with = "persisted_failure")]
         failure: UpdateFailure,
+        first_observed_at: String,
+        last_observed_at: String,
+        occurrence_count: u32,
+    },
+    #[serde(rename = "targetVersion")]
+    TargetVersion {
+        #[serde(skip, default = "uuid::Uuid::new_v4")]
+        observation_id: uuid::Uuid,
+        target_version: String,
+        channel: String,
         first_observed_at: String,
         last_observed_at: String,
         occurrence_count: u32,
@@ -48,23 +66,44 @@ pub enum BufferedFact {
 
 impl BufferedFact {
     fn discriminant(&self) -> String {
-        match self {
-            BufferedFact::UpdateError { failure, .. } => format!(
-                "updateError:{:?}",
-                (
-                    failure.phase,
-                    failure.failure_mode,
-                    &failure.platform,
-                    &failure.platform_code
-                )
-            ),
-            BufferedFact::LifecycleState { state, .. } => format!("lifecycleState:{state:?}"),
-        }
+        let context = match self {
+            Self::LifecycleState {
+                target_version,
+                channel,
+                ..
+            }
+            | Self::UpdateError {
+                target_version,
+                channel,
+                ..
+            } => format!("{channel:?}:{target_version:?}"),
+            Self::TargetVersion {
+                target_version,
+                channel,
+                ..
+            } => return format!("targetVersion:{channel:?}:{target_version:?}"),
+        };
+        format!(
+            "{context}:{}",
+            match self {
+                Self::TargetVersion { .. } => unreachable!(),
+                BufferedFact::UpdateError { failure, .. } => format!(
+                    "updateError:{:?}",
+                    (
+                        failure.phase,
+                        failure.failure_mode,
+                        &failure.platform,
+                        &failure.platform_code
+                    )
+                ),
+                BufferedFact::LifecycleState { state, .. } => format!("lifecycleState:{state:?}"),
+            }
+        )
     }
 
     fn priority(&self) -> u8 {
         match self {
-            BufferedFact::UpdateError { .. } => 1,
+            BufferedFact::UpdateError { .. } | BufferedFact::TargetVersion { .. } => 1,
             BufferedFact::LifecycleState { state, .. } => u8::from(is_terminal_update_state(state)),
         }
     }
@@ -75,6 +114,9 @@ impl BufferedFact {
                 last_observed_at, ..
             }
             | BufferedFact::UpdateError {
+                last_observed_at, ..
+            }
+            | BufferedFact::TargetVersion {
                 last_observed_at, ..
             } => last_observed_at,
         }
@@ -87,6 +129,9 @@ impl BufferedFact {
             }
             | BufferedFact::UpdateError {
                 first_observed_at, ..
+            }
+            | BufferedFact::TargetVersion {
+                first_observed_at, ..
             } => first_observed_at,
         }
     }
@@ -97,6 +142,9 @@ impl BufferedFact {
                 occurrence_count, ..
             }
             | BufferedFact::UpdateError {
+                occurrence_count, ..
+            }
+            | BufferedFact::TargetVersion {
                 occurrence_count, ..
             } => *occurrence_count,
         }
@@ -115,6 +163,11 @@ impl BufferedFact {
                 first_observed_at: f,
                 occurrence_count: o,
                 ..
+            }
+            | BufferedFact::TargetVersion {
+                first_observed_at: f,
+                occurrence_count: o,
+                ..
             } => {
                 *f = first_observed_at;
                 *o = occurrence_count;
@@ -126,6 +179,8 @@ impl BufferedFact {
 
 pub struct BufferedFactsStore<R: Runtime> {
     buffer: Mutex<Vec<BufferedFact>>,
+    target: Mutex<Option<String>>,
+    channel: Mutex<String>,
     disk: Arc<DiskStore<R>>,
     writer: PersistenceWriter<R>,
     // Bound once via `configure()` and never changed afterward -- every
@@ -140,6 +195,8 @@ impl<R: Runtime> BufferedFactsStore<R> {
 
         Self {
             buffer: Mutex::new(Vec::new()),
+            target: Mutex::new(None),
+            channel: Mutex::new("stable".to_string()),
             disk,
             writer,
             path: std::sync::OnceLock::new(),
@@ -183,6 +240,51 @@ impl<R: Runtime> BufferedFactsStore<R> {
         self.persist_locked(&buffer);
     }
 
+    pub fn latest_target_observation(&self) -> Option<uuid::Uuid> {
+        self.buffer
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find_map(|fact| match fact {
+                BufferedFact::TargetVersion { observation_id, .. } => Some(*observation_id),
+                _ => None,
+            })
+    }
+
+    pub fn set_channel(&self, channel: &str) {
+        *self
+            .channel
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = channel.to_string();
+    }
+
+    pub fn record_target_version(&self, version: &str) {
+        let mut target = self
+            .target
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if target.as_deref() == Some(version) {
+            return;
+        }
+
+        *target = Some(version.to_string());
+        drop(target);
+        let now = now_iso8601();
+        self.upsert(BufferedFact::TargetVersion {
+            observation_id: uuid::Uuid::new_v4(),
+            target_version: version.to_string(),
+            channel: self
+                .channel
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone(),
+            first_observed_at: now.clone(),
+            last_observed_at: now,
+            occurrence_count: 1,
+        });
+    }
+
     pub async fn record_lifecycle_state(&self, state: UpdateState) {
         self.record_lifecycle_state_now(state);
     }
@@ -192,20 +294,75 @@ impl<R: Runtime> BufferedFactsStore<R> {
             return;
         }
 
+        let clear_target = matches!(
+            state,
+            UpdateState::Idle | UpdateState::Failed { .. } | UpdateState::UpdateCancelled
+        );
         let now = now_iso8601();
+        let target_version = self
+            .target
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        let channel = target_version.as_ref().map(|_| {
+            self.channel
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone()
+        });
         self.upsert(BufferedFact::LifecycleState {
             observation_id: uuid::Uuid::new_v4(),
+            target_version,
+            channel,
             state,
             first_observed_at: now.clone(),
             last_observed_at: now,
             occurrence_count: 1,
         });
+
+        if clear_target {
+            *self
+                .target
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        }
     }
 
     pub async fn record_update_error(&self, failure: UpdateFailure) {
+        let target_version = self
+            .target
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        let channel = target_version.as_ref().map(|_| {
+            self.channel
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone()
+        });
+        self.append_update_error(failure, target_version, channel);
+    }
+
+    // The durable restart marker does not retain the previous reporting channel.
+    pub async fn record_expected_version_error(
+        &self,
+        failure: UpdateFailure,
+        expected_version: String,
+    ) {
+        self.append_update_error(failure, Some(expected_version), None);
+    }
+
+    fn append_update_error(
+        &self,
+        failure: UpdateFailure,
+        target_version: Option<String>,
+        channel: Option<String>,
+    ) {
         let now = now_iso8601();
         self.upsert(BufferedFact::UpdateError {
             observation_id: uuid::Uuid::new_v4(),
+            target_version,
+            channel,
             failure,
             first_observed_at: now.clone(),
             last_observed_at: now,
@@ -228,7 +385,7 @@ impl<R: Runtime> BufferedFactsStore<R> {
                     last_observed_at,
                     ..
                 } => Some((last_observed_at.as_str(), failure)),
-                BufferedFact::LifecycleState { .. } => None,
+                BufferedFact::LifecycleState { .. } | BufferedFact::TargetVersion { .. } => None,
             })
             .max_by_key(|(last_observed_at, _)| *last_observed_at)
             // A full `UpdateError` already carries its own resolved `title`,
@@ -314,6 +471,45 @@ mod tests {
     use crate::updates::persistence::test_support::mock_app;
     use tempfile::NamedTempFile;
 
+    #[tokio::test]
+    async fn restart_error_retains_expected_version_without_inventing_channel() {
+        let app = mock_app();
+        let facts = BufferedFactsStore::new(app.handle().clone());
+        facts
+            .record_expected_version_error(update_error("mismatch"), "2.0.0".into())
+            .await;
+        let snapshot = facts.snapshot().await;
+        let wire = crate::updates::protocol::wire_types::WireBufferedFact::from(&snapshot[0]);
+        let value = serde_json::to_value(wire).unwrap();
+
+        assert_eq!(value["targetVersion"], "2.0.0");
+        assert!(value.get("channel").is_none());
+    }
+
+    #[tokio::test]
+    async fn target_context_survives_disk_encoding_and_distinguishes_errors() {
+        let app = mock_app();
+        let facts = BufferedFactsStore::new(app.handle().clone());
+        facts.set_channel("beta");
+        facts.record_target_version("2.0.0");
+        facts.record_target_version("2.0.0");
+        facts.record_update_error(update_error("x")).await;
+        facts.record_target_version("2.0.1");
+        facts.record_update_error(update_error("x")).await;
+        let snapshot = facts.snapshot().await;
+        assert_eq!(snapshot.len(), 4);
+        let decoded: Vec<BufferedFact> =
+            serde_json::from_value(serde_json::to_value(&snapshot).unwrap()).unwrap();
+        let wire = crate::updates::protocol::wire_types::WireBufferedFact::from(&decoded[0]);
+        let value = serde_json::to_value(wire).unwrap();
+        assert_eq!(value["kind"], "targetVersion");
+        assert_eq!(value["targetVersion"], "2.0.0");
+        assert_eq!(value["channel"], "beta");
+        assert_ne!(snapshot[1].discriminant(), snapshot[3].discriminant());
+        facts.clear(&snapshot[..2]).await;
+        assert_eq!(facts.snapshot().await.len(), 2);
+    }
+
     fn failed_state() -> UpdateState {
         UpdateState::Failed {
             category: FailureCategory::Download,
@@ -394,6 +590,8 @@ mod tests {
 
     fn fixed_fact(state: UpdateState) -> BufferedFact {
         BufferedFact::LifecycleState {
+            target_version: None,
+            channel: None,
             observation_id: uuid::Uuid::new_v4(),
             state,
             first_observed_at: "2026-01-01T00:00:00.000Z".into(),
@@ -454,6 +652,7 @@ mod tests {
                 .record_update_error(update_error(&format!("code-{i}")))
                 .await;
         }
+
         assert_eq!(store.snapshot().await.len(), 32);
 
         store.record_lifecycle_state(UpdateState::Checking).await;

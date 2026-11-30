@@ -210,7 +210,7 @@ mod tests {
             client: CLIENT.get_or_init(reqwest::Client::new),
             connection: BackendConnection {
                 base_url: "http://127.0.0.1:0",
-                credential: "unused",
+                project_token: "unused",
                 installation_id: "unused",
             },
             trusted_key_pem: "unused",
@@ -334,7 +334,7 @@ mod tests {
             client: &client,
             connection: BackendConnection {
                 base_url: &base_url,
-                credential: "cred",
+                project_token: "cred",
                 installation_id: "install",
             },
             trusted_key_pem: &trusted_key_pem,

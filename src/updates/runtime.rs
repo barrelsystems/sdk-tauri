@@ -52,7 +52,7 @@ impl<R: Runtime> UpdateRuntime<R> {
             client: &self.client,
             connection: BackendConnection {
                 base_url,
-                credential: &self.config.credential,
+                project_token: &self.config.project_token,
                 installation_id: &self.installation_id,
             },
             trusted_key_pem,
@@ -141,7 +141,9 @@ pub(crate) async fn check_version_expectation<R: Runtime>(
             crate::updates::models::failure::Phase::Install,
             &format!("expected {expected_version}, running {running_version}"),
         );
-        facts.record_update_error(failure).await;
+        facts
+            .record_expected_version_error(failure, expected_version)
+            .await;
     }
 
     version_expectations.clear(path).await;
@@ -189,6 +191,7 @@ pub(crate) async fn bootstrap<R: Runtime>(
 
     let facts = BufferedFactsStore::new(app.clone());
     facts.configure(&facts_path).await;
+    facts.set_channel(config.updates.channel.as_deref().unwrap_or("stable"));
 
     let trusted_keys = TrustedKeyStore::new(app.clone());
     trusted_keys

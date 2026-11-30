@@ -197,6 +197,7 @@ impl Adapter {
         match updater.check().await {
             Ok(None) => self.set_state(facts, UpdateState::Idle),
             Ok(Some(update)) => {
+                facts.record_target_version(&update.version);
                 let release_notes = update.body.clone();
                 *self.pending_update.lock().await = Some(update);
                 self.set_state(facts, UpdateState::Available { release_notes });

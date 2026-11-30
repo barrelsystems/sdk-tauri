@@ -21,7 +21,7 @@ const MAX_HOLD_CACHE_MAX_AGE_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 
 pub use errors::BarrelConfigError;
 pub use init_config::InitConfig;
-/// Bundles `base_url`/`credential`/`installation_id` for the protocol
+/// Bundles `base_url`/`project_token`/`installation_id` for the protocol
 /// calls this crate's own test service drives directly -- public only
 /// under `test-service`, same as `protocol` itself.
 #[cfg(feature = "test-service")]
@@ -54,7 +54,7 @@ fn plugin<R: Runtime>(config: InitConfig) -> TauriPlugin<R> {
             // validation error -- checked synchronously here, before any
             // config validation runs.
 
-            // This way a second call with e.g. a blank credential still
+            // This way a second call with e.g. a blank project_token still
             // no-ops instead of throwing.
             if app
                 .try_state::<std::sync::Arc<updates::adapters::Adapter>>()
@@ -63,9 +63,9 @@ fn plugin<R: Runtime>(config: InitConfig) -> TauriPlugin<R> {
                 return Ok(());
             }
 
-            if config.credential.trim().is_empty() {
+            if config.project_token.trim().is_empty() {
                 return Err(Box::new(BarrelConfigError::new(
-                    "Barrel: init() requires a non-empty `credential`.",
+                    "Barrel: init() requires a non-empty `project_token`.",
                 )));
             }
             if let Err(err) = validate_hold_cache_max_age(config.updates.hold_cache_max_age_ms) {
@@ -132,15 +132,15 @@ mod tests {
     fn plugin_setup_rejects_invalid_configuration_before_bootstrap() {
         for config in [
             InitConfig {
-                credential: String::new(),
+                project_token: String::new(),
                 ..Default::default()
             },
             InitConfig {
-                credential: "  ".into(),
+                project_token: "  ".into(),
                 ..Default::default()
             },
             InitConfig {
-                credential: "cred".into(),
+                project_token: "cred".into(),
                 updates: crate::updates::Config {
                     hold_cache_max_age_ms: Some(MAX_HOLD_CACHE_MAX_AGE_MS + 1),
                     ..Default::default()

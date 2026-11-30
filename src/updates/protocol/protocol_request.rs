@@ -6,7 +6,7 @@ use crate::updates::protocol::wire_types::PROTOCOL_VERSION;
 pub(crate) struct PostProtocolRequestParams<'a> {
     pub base_url: &'a str,
     pub path: &'a str,
-    pub credential: &'a str,
+    pub project_token: &'a str,
     pub timeout: Duration,
     pub operation: &'a str,
 }
@@ -22,7 +22,7 @@ pub(crate) async fn post_protocol_request(
     let operation = params.operation;
     let result = client
         .post(format!("{}{}", params.base_url, params.path))
-        .bearer_auth(params.credential)
+        .bearer_auth(params.project_token)
         .json(body)
         .timeout(params.timeout)
         .send()
@@ -109,7 +109,7 @@ mod tests {
             PostProtocolRequestParams {
                 base_url: &base_url,
                 path: "/check-in",
-                credential: "cred",
+                project_token: "cred",
                 timeout: Duration::from_secs(5),
                 operation: "check-in",
             },
@@ -133,7 +133,7 @@ mod tests {
             PostProtocolRequestParams {
                 base_url: &base_url,
                 path: "/check-in",
-                credential: "cred",
+                project_token: "cred",
                 timeout: Duration::from_secs(5),
                 operation: "check-in",
             },
@@ -156,7 +156,7 @@ mod tests {
             PostProtocolRequestParams {
                 base_url: &base_url,
                 path: "/check-in",
-                credential: "cred",
+                project_token: "cred",
                 timeout: Duration::from_secs(5),
                 operation: "check-in",
             },
@@ -181,7 +181,7 @@ mod tests {
             PostProtocolRequestParams {
                 base_url: &format!("http://{addr}"),
                 path: "/check-in",
-                credential: "cred",
+                project_token: "cred",
                 timeout: Duration::from_secs(5),
                 operation: "check-in",
             },

@@ -57,7 +57,7 @@ pub async fn check_pre_action(
         PostProtocolRequestParams {
             base_url: params.connection.base_url,
             path: "/pre-action-check",
-            credential: params.connection.credential,
+            project_token: params.connection.project_token,
             timeout: PRE_ACTION_CHECK_TIMEOUT,
             operation: "pre-action-check",
         },
