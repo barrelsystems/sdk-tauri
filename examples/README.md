@@ -1,6 +1,6 @@
 # Tauri example
 
-Set `BARREL_CREDENTIAL` and, for local development, `BARREL_BASE_URL` and
+Set `BARREL_PROJECT_TOKEN` and, for local development, `BARREL_BASE_URL` and
 `BARREL_UPDATE_FEED_URL`. Run your normal Tauri development command from
 `basic-tauri-app/src-tauri`; no frontend build or package is needed.
 

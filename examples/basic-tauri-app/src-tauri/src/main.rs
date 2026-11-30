@@ -66,7 +66,7 @@ fn main() {
             apply_update
         ])
         .barrel_kit(InitConfig {
-            credential: std::env::var("BARREL_CREDENTIAL").unwrap_or_default(),
+            project_token: std::env::var("BARREL_PROJECT_TOKEN").unwrap_or_default(),
             base_url: std::env::var("BARREL_BASE_URL").ok(),
             debug: true,
             updates: updates::Config {

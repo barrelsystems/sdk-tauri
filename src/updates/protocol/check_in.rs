@@ -75,7 +75,7 @@ pub async fn send_check_in(
         PostProtocolRequestParams {
             base_url: params.connection.base_url,
             path: "/check-in",
-            credential: params.connection.credential,
+            project_token: params.connection.project_token,
             timeout: CHECK_IN_TIMEOUT,
             operation: "check-in",
         },
@@ -147,7 +147,7 @@ mod tests {
                 CheckInParams {
                     connection: BackendConnection {
                         base_url: &base_url,
-                        credential: "cred",
+                        project_token: "cred",
                         installation_id: "install",
                     },
                     sdk_version: "1.0.0",
@@ -216,7 +216,7 @@ mod tests {
             CheckInParams {
                 connection: BackendConnection {
                     base_url: &base_url,
-                    credential: "cred",
+                    project_token: "cred",
                     installation_id: "install",
                 },
                 sdk_version: "1.0.0",

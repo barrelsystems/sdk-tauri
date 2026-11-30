@@ -1,5 +1,8 @@
 # Barrel for Tauri
 
+[![CI](https://github.com/barrelsystems/sdk-tauri/actions/workflows/ci.yml/badge.svg)](https://github.com/barrelsystems/sdk-tauri/actions/workflows/ci.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
 Release reporting and update eligibility for Tauri applications on macOS, Windows and Linux. Requires Tauri 2.
 
 ## Install
@@ -18,7 +21,7 @@ use tauri_plugin_barrel_kit::{BarrelKitExt, InitConfig, updates};
 fn main() -> tauri::Result<()> {
     tauri::Builder::default()
         .barrel_kit(InitConfig {
-            credential: "your-project-sdk-credential".into(),
+            project_token: "your-project-token".into(),
             updates: updates::Config { auto_download: Some(false), ..Default::default() },
             ..Default::default()
         })
@@ -60,7 +63,7 @@ The SDK itself exports no frontend bridge or commands.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `credential` | Required | Project SDK credential. |
+| `project_token` | Required | Non-secret value identifying which Barrel project this install's check-ins belong to. Safe to embed in a distributed binary. |
 | `base_url` | Barrel endpoint | Reporting endpoint override for development. |
 | `debug` | `false` | Diagnostic logging. |
 | `updates` | Defaults below | Update-specific configuration. |

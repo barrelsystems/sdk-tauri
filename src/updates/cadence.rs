@@ -50,11 +50,13 @@ pub fn start_cadence<R: Runtime>(shared: Arc<UpdateRuntime<R>>) -> Arc<Notify> {
             "cadence: requested interval {requested_interval}ms is below the {MIN_INTERVAL_MS}ms floor, clamped"
         ));
     }
+
     if requested_interval > MAX_INTERVAL_MS {
         (shared.log)(&format!(
             "cadence: requested interval {requested_interval}ms is above the {MAX_INTERVAL_MS}ms ceiling, clamped"
         ));
     }
+
     let interval_ms = clamp_interval_ms(requested_interval);
     let jitter_fraction = compute_jitter_fraction(&shared.installation_id);
     let jittered_interval_ms = (interval_ms as f64 * (1.0 + jitter_fraction)).round() as u64;
@@ -93,12 +95,18 @@ pub fn start_cadence<R: Runtime>(shared: Arc<UpdateRuntime<R>>) -> Arc<Notify> {
 async fn run_state_sync_debounce<R: Runtime>(shared: Arc<UpdateRuntime<R>>) {
     let mut rx = shared.adapter.subscribe_reportable_state();
     let shared_for_fire = shared.clone();
-    debounce_reportable_changes(&mut rx, STATE_SYNC_DEBOUNCE, move || {
-        let shared = shared_for_fire.clone();
-        tauri::async_runtime::spawn(async move {
-            sync_state_now(&shared).await;
-        });
-    })
+    let shared_for_target = shared.clone();
+    debounce_reportable_changes(
+        &mut rx,
+        STATE_SYNC_DEBOUNCE,
+        move || shared_for_target.facts.latest_target_observation(),
+        move || {
+            let shared = shared_for_fire.clone();
+            tauri::async_runtime::spawn(async move {
+                sync_state_now(&shared).await;
+            });
+        },
+    )
     .await;
 }
 
@@ -107,13 +115,16 @@ async fn run_state_sync_debounce<R: Runtime>(shared: Arc<UpdateRuntime<R>>) {
 async fn debounce_reportable_changes(
     rx: &mut tokio::sync::watch::Receiver<crate::updates::models::state::UpdateState>,
     debounce: Duration,
+    read_target: impl Fn() -> Option<uuid::Uuid> + Send + 'static,
     on_fire: impl Fn() + Send + 'static,
 ) {
+    let mut last_target = None;
     loop {
         loop {
             if rx.changed().await.is_err() {
                 return; // the sender is gone
             }
+
             if rx.borrow().is_reportable() {
                 break;
             }
@@ -122,6 +133,9 @@ async fn debounce_reportable_changes(
         // Leading edge: fires right away. An isolated transition such as
         // `Applying` must reach the backend before its own next step can
         // tear the process down -- there's no window it could wait out.
+        if let Some(target) = read_target() {
+            last_target = Some(target);
+        }
         on_fire();
 
         // Trailing edge: further reportable changes before the window
@@ -136,6 +150,14 @@ async fn debounce_reportable_changes(
                     if changed.is_err() {
                         return;
                     }
+
+                    if let Some(target) = read_target() {
+                        if Some(target) != last_target {
+                            last_target = Some(target);
+                            on_fire();
+                        }
+                    }
+
                     if rx.borrow().is_reportable() {
                         deadline = tokio::time::Instant::now() + debounce;
                         more_arrived = true;
@@ -276,7 +298,13 @@ async fn sync_state_now<R: Runtime>(shared: &UpdateRuntime<R>) {
     let revision = shared.adapter.reportable_snapshot().1;
     let _guard = shared.check_in_lock.lock().await;
     // The heartbeat may already have included the transition while we waited.
-    if revision <= shared.last_attempted_revision.load(Ordering::SeqCst) {
+    let has_unsent_target = shared
+        .facts
+        .snapshot()
+        .await
+        .iter()
+        .any(|fact| matches!(fact, BufferedFact::TargetVersion { .. }));
+    if !has_unsent_target && revision <= shared.last_attempted_revision.load(Ordering::SeqCst) {
         return;
     }
     shared.in_flight.store(true, Ordering::SeqCst);
@@ -309,7 +337,7 @@ pub(super) async fn send_check_in_now<R: Runtime>(
         CheckInParams {
             connection: BackendConnection {
                 base_url,
-                credential: &shared.config.credential,
+                project_token: &shared.config.project_token,
                 installation_id: &shared.installation_id,
             },
             sdk_version: &shared.sdk_version,
@@ -379,6 +407,7 @@ fn eligibility_holds_the_vendor_check(
     if (now_millis - issued_at_millis) as u64 > hold_cache_max_age_ms {
         return false;
     }
+
     if let Some(until) = until {
         if let Some(until_millis) = parse_iso8601_to_epoch_millis(until) {
             if now_millis > until_millis {
@@ -407,6 +436,42 @@ mod tests {
     fn clamp_interval_ms_passes_an_in_range_request_through_unchanged() {
         let requested = MIN_INTERVAL_MS + 1;
         assert_eq!(clamp_interval_ms(requested), requested);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn target_discovery_bypasses_an_open_progress_window_once() {
+        use crate::updates::models::state::UpdateState;
+        let (tx, mut rx) = tokio::sync::watch::channel(UpdateState::Idle);
+        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let observed = count.clone();
+        let target = Arc::new(std::sync::Mutex::new(None));
+        let read_target = target.clone();
+        let task = tokio::spawn(async move {
+            debounce_reportable_changes(
+                &mut rx,
+                Duration::from_secs(5),
+                move || *read_target.lock().unwrap(),
+                move || {
+                    observed.fetch_add(1, Ordering::Relaxed);
+                },
+            )
+            .await;
+        });
+        tx.send(UpdateState::Downloading { progress: Some(1) })
+            .unwrap();
+        tokio::task::yield_now().await;
+        assert_eq!(count.load(Ordering::Relaxed), 1);
+        *target.lock().unwrap() = Some(uuid::Uuid::new_v4());
+        tx.send(UpdateState::Downloading { progress: Some(2) })
+            .unwrap();
+        tokio::task::yield_now().await;
+        assert_eq!(count.load(Ordering::Relaxed), 2);
+        tx.send(UpdateState::Downloading { progress: Some(3) })
+            .unwrap();
+        tokio::task::yield_now().await;
+        assert_eq!(count.load(Ordering::Relaxed), 2);
+        task.abort();
+        let _ = task.await;
     }
 
     #[tokio::test]
@@ -567,9 +632,14 @@ mod tests {
         let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let observed = count.clone();
         let task = tokio::spawn(async move {
-            debounce_reportable_changes(&mut rx, Duration::from_secs(5), move || {
-                observed.fetch_add(1, Ordering::Relaxed);
-            })
+            debounce_reportable_changes(
+                &mut rx,
+                Duration::from_secs(5),
+                || None,
+                move || {
+                    observed.fetch_add(1, Ordering::Relaxed);
+                },
+            )
             .await;
         });
 
@@ -597,9 +667,14 @@ mod tests {
         let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let observed = count.clone();
         let task = tokio::spawn(async move {
-            debounce_reportable_changes(&mut rx, Duration::from_secs(5), move || {
-                observed.fetch_add(1, Ordering::Relaxed);
-            })
+            debounce_reportable_changes(
+                &mut rx,
+                Duration::from_secs(5),
+                || None,
+                move || {
+                    observed.fetch_add(1, Ordering::Relaxed);
+                },
+            )
             .await;
         });
 
@@ -635,9 +710,14 @@ mod tests {
         let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let observed = count.clone();
         let task = tokio::spawn(async move {
-            debounce_reportable_changes(&mut rx, Duration::from_secs(5), move || {
-                observed.fetch_add(1, Ordering::Relaxed);
-            })
+            debounce_reportable_changes(
+                &mut rx,
+                Duration::from_secs(5),
+                || None,
+                move || {
+                    observed.fetch_add(1, Ordering::Relaxed);
+                },
+            )
             .await;
         });
 
