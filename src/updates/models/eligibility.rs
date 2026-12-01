@@ -11,6 +11,10 @@ pub enum UpdateEligibility {
         issued_at: String,
         /// The server's own environment name (e.g. `"production"`).
         environment: String,
+        /// Backend-authored notes for the pending update, distinct from
+        /// the native updater's own release notes on `UpdateState`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        release_notes: Option<String>,
     },
     /// Barrel is unreachable or undecided -- keep the last-known decision in
     /// effect, no longer than `hold_cache_max_age_ms` allows.
@@ -26,6 +30,10 @@ pub enum UpdateEligibility {
         /// ISO 8601; past this point, fail open rather than keep holding.
         #[serde(skip_serializing_if = "Option::is_none")]
         until: Option<String>,
+        /// Backend-authored notes for the pending update, distinct from
+        /// the native updater's own release notes on `UpdateState`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        release_notes: Option<String>,
     },
     /// An update is available and this installation is eligible for it.
     #[serde(rename = "eligible")]
@@ -37,5 +45,9 @@ pub enum UpdateEligibility {
         /// The server's own urgency hint for this update, when it has one.
         #[serde(skip_serializing_if = "Option::is_none")]
         priority: Option<String>,
+        /// Backend-authored notes for the pending update, distinct from
+        /// the native updater's own release notes on `UpdateState`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        release_notes: Option<String>,
     },
 }
