@@ -577,6 +577,7 @@ mod tests {
             environment: "production".to_string(),
             reason: None,
             until: None,
+            release_notes: None,
         };
         let now = millis("2026-01-01T01:00:00.000Z"); // 1h later, under the 24h default
         assert!(eligibility_holds_the_vendor_check(
@@ -600,6 +601,7 @@ mod tests {
         let unrestricted = UpdateEligibility::Unrestricted {
             issued_at: "2026-01-01T00:00:00.000Z".to_string(),
             environment: "production".to_string(),
+            release_notes: None,
         };
         assert!(!eligibility_holds_the_vendor_check(
             Some(&unrestricted),
@@ -615,6 +617,7 @@ mod tests {
             environment: "production".to_string(),
             reason: None,
             until: None,
+            release_notes: None,
         };
         let now = millis("2026-01-03T00:00:00.000Z"); // 2 days later, past the 24h default
         assert!(!eligibility_holds_the_vendor_check(
@@ -754,6 +757,7 @@ mod tests {
             environment: "production".to_string(),
             reason: None,
             until: Some("2026-01-01T12:00:00.000Z".to_string()),
+            release_notes: None,
         };
         // 1h past `until`, but well within the 24h default ceiling.
         let now = millis("2026-01-01T13:00:00.000Z");

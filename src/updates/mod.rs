@@ -87,6 +87,7 @@ mod tests {
             environment: "test".into(),
             reason: None,
             until: None,
+            release_notes: None,
         };
         adapter.set_eligibility(held.clone());
         let mut late = subscribe(app.handle()).unwrap();
@@ -96,10 +97,51 @@ mod tests {
         let unrestricted = Eligibility::Unrestricted {
             issued_at: "2026-01-01T00:00:01Z".into(),
             environment: "test".into(),
+            release_notes: None,
         };
         adapter.set_eligibility(unrestricted.clone());
         assert!(late.has_changed().unwrap());
         assert_eq!(late.borrow_and_update().eligibility, Some(unrestricted));
+    }
+
+    #[test]
+    fn a_verified_eligibilitys_release_notes_does_not_collide_with_the_adapters_own_state_release_notes(
+    ) {
+        use crate::updates::persistence::test_support::mock_app;
+
+        let app = tauri::test::mock_builder()
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let adapter = Arc::new(adapters::Adapter::new());
+        app.manage(adapter.clone());
+
+        let facts_app = mock_app();
+        let facts = crate::updates::persistence::buffered_facts::BufferedFactsStore::new(
+            facts_app.handle().clone(),
+        );
+        adapter.set_state(
+            &facts,
+            State::Available {
+                release_notes: Some("Adapter-sourced notes.".into()),
+            },
+        );
+
+        let eligible = Eligibility::Eligible {
+            issued_at: "2026-01-01T00:00:00Z".into(),
+            environment: "test".into(),
+            priority: None,
+            release_notes: Some("Backend-authored notes.".into()),
+        };
+        adapter.set_eligibility(eligible.clone());
+
+        let snapshot = subscribe(app.handle()).unwrap().borrow().clone();
+        assert_eq!(snapshot.eligibility, Some(eligible));
+        assert_eq!(
+            snapshot.state,
+            State::Available {
+                release_notes: Some("Adapter-sourced notes.".into())
+            }
+        );
     }
 
     #[tokio::test]

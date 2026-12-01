@@ -69,6 +69,47 @@ mod tests {
             Some(UpdateEligibility::Unrestricted {
                 issued_at: "2026-01-01T00:00:00.000Z".to_string(),
                 environment: "production".to_string(),
+                release_notes: None,
+            })
+        );
+    }
+
+    #[test]
+    fn release_notes_round_trips_on_a_held_decision_without_affecting_unrestricted() {
+        let (signing_key, pem) = keypair();
+        let response = response_signed_by(
+            &signing_key,
+            r#"{"type":"held","issuedAt":"2026-01-01T00:00:00.000Z","environment":"production","releaseNotes":"Backend-authored notes."}"#,
+        );
+
+        assert_eq!(
+            verify_and_parse_update_eligibility(&response, &pem),
+            Some(UpdateEligibility::Held {
+                issued_at: "2026-01-01T00:00:00.000Z".to_string(),
+                environment: "production".to_string(),
+                reason: None,
+                until: None,
+                release_notes: Some("Backend-authored notes.".to_string()),
+            })
+        );
+    }
+
+    #[test]
+    fn release_notes_is_absent_rather_than_synthesized_when_the_decision_carries_none() {
+        let (signing_key, pem) = keypair();
+        let response = response_signed_by(
+            &signing_key,
+            r#"{"type":"eligible","issuedAt":"2026-01-01T00:00:00.000Z","environment":"production"}"#,
+        );
+
+        let parsed = verify_and_parse_update_eligibility(&response, &pem);
+        assert_eq!(
+            parsed,
+            Some(UpdateEligibility::Eligible {
+                issued_at: "2026-01-01T00:00:00.000Z".to_string(),
+                environment: "production".to_string(),
+                priority: None,
+                release_notes: None,
             })
         );
     }
