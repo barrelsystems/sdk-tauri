@@ -37,19 +37,19 @@ pub fn build_failure_state(
     platform: &str,
     failure_mode: UpdateFailureMode,
     phase: Phase,
-    platform_code: &str,
+    error_code: &str,
 ) -> (UpdateFailure, UpdateState) {
     let failure = UpdateFailure {
         phase,
         failure_mode,
         title: failure_mode_title(failure_mode).to_string(),
         platform: platform.to_string(),
-        platform_code: platform_code.to_string(),
+        error_code: error_code.to_string(),
     };
     let state = UpdateState::Failed {
         category: category_for_phase(phase),
-        code: failure_mode,
-        platform_code: platform_code.to_string(),
+        failure_mode,
+        error_code: error_code.to_string(),
     };
     (failure, state)
 }
@@ -116,13 +116,13 @@ mod tests {
             UpdateFailureMode::DownloadTransportFailed
         );
         assert_eq!(failure.platform, "tauri-updater");
-        assert_eq!(failure.platform_code, "download-transport-failed");
+        assert_eq!(failure.error_code, "download-transport-failed");
         assert_eq!(
             state,
             UpdateState::Failed {
                 category: FailureCategory::Download,
-                code: UpdateFailureMode::DownloadTransportFailed,
-                platform_code: "download-transport-failed".to_string(),
+                failure_mode: UpdateFailureMode::DownloadTransportFailed,
+                error_code: "download-transport-failed".to_string(),
             }
         );
     }

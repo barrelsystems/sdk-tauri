@@ -93,7 +93,7 @@ impl BufferedFact {
                         failure.phase,
                         failure.failure_mode,
                         &failure.platform,
-                        &failure.platform_code
+                        &failure.error_code
                     )
                 ),
                 BufferedFact::LifecycleState { state, .. } => format!("lifecycleState:{state:?}"),
@@ -370,7 +370,7 @@ impl<R: Runtime> BufferedFactsStore<R> {
         });
     }
 
-    /// `getLastUpdateError()`'s fallback source on a fresh process: the
+    /// `getLastUpdateError()`'s fallback platform on a fresh process: the
     /// most recently observed buffered `updateError` fact, picked by
     /// `last_observed_at`.
     pub fn latest_update_error(&self) -> Option<UpdateFailure> {
@@ -513,18 +513,18 @@ mod tests {
     fn failed_state() -> UpdateState {
         UpdateState::Failed {
             category: FailureCategory::Download,
-            code: UpdateFailureMode::Unknown,
-            platform_code: "x".to_string(),
+            failure_mode: UpdateFailureMode::Unknown,
+            error_code: "x".to_string(),
         }
     }
 
-    fn update_error(platform_code: &str) -> UpdateFailure {
+    fn update_error(error_code: &str) -> UpdateFailure {
         UpdateFailure {
             phase: crate::updates::models::failure::Phase::Download,
             failure_mode: UpdateFailureMode::Unknown,
             title: "x".to_string(),
             platform: "tauri-updater".to_string(),
-            platform_code: platform_code.to_string(),
+            error_code: error_code.to_string(),
         }
     }
 
@@ -545,7 +545,7 @@ mod tests {
         let second = BufferedFactsStore::new(second_app.handle().clone());
         second.configure(&path).await;
         let failure = second.latest_update_error().unwrap();
-        assert_eq!(failure.platform_code, "persisted");
+        assert_eq!(failure.error_code, "persisted");
         assert_eq!(failure.title, "An unclassified update failure occurred.");
     }
 
@@ -670,7 +670,7 @@ mod tests {
         store.record_update_error(update_error("second")).await;
 
         let latest = store.latest_update_error().expect("a fact was buffered");
-        assert_eq!(latest.platform_code, "second");
+        assert_eq!(latest.error_code, "second");
     }
 
     #[tokio::test]
@@ -698,7 +698,7 @@ mod tests {
 
         let snapshot = second.snapshot().await;
         assert_eq!(snapshot.len(), 1);
-        assert_eq!(second.latest_update_error().unwrap().platform_code, "first");
+        assert_eq!(second.latest_update_error().unwrap().error_code, "first");
     }
 }
 
@@ -712,7 +712,7 @@ mod persisted_failure {
         phase: Phase,
         failure_mode: UpdateFailureMode,
         platform: String,
-        platform_code: String,
+        error_code: String,
     }
 
     pub fn serialize<S: Serializer>(
@@ -723,7 +723,7 @@ mod persisted_failure {
             phase: failure.phase,
             failure_mode: failure.failure_mode,
             platform: failure.platform.clone(),
-            platform_code: failure.platform_code.clone(),
+            error_code: failure.error_code.clone(),
         }
         .serialize(serializer)
     }
@@ -736,7 +736,7 @@ mod persisted_failure {
             &stored.platform,
             stored.failure_mode,
             stored.phase,
-            &stored.platform_code,
+            &stored.error_code,
         )
         .0)
     }

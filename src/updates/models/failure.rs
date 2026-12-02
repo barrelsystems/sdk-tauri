@@ -85,5 +85,5 @@ pub struct UpdateFailure {
     /// The canonical name of the adapter library this failure came from, e.g. `"tauri-updater"`.
     pub platform: String,
     /// The adapter library's own error identifier, unmapped.
-    pub platform_code: String,
+    pub error_code: String,
 }

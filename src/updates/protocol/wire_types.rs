@@ -31,6 +31,7 @@ pub struct CheckInRequest {
     /// ISO 8601, set at the moment this request is built.
     pub checked_in_at: String,
     pub sdk_version: String,
+    pub adapter: String,
     pub channel: String,
     /// The app version this installation is currently running.
     pub observed_version: String,
@@ -70,7 +71,7 @@ pub enum WireBufferedFact {
         #[serde(skip_serializing_if = "Option::is_none")]
         channel: Option<String>,
         failure_mode: UpdateFailureMode,
-        platform_code: String,
+        error_code: String,
         first_observed_at: String,
         last_observed_at: String,
         occurrence_count: u32,
@@ -131,7 +132,7 @@ impl From<&BufferedFact> for WireBufferedFact {
                 target_version: target_version.clone(),
                 channel: channel.clone(),
                 failure_mode: failure.failure_mode,
-                platform_code: failure.platform_code.clone(),
+                error_code: failure.error_code.clone(),
                 first_observed_at: first_observed_at.clone(),
                 last_observed_at: last_observed_at.clone(),
                 occurrence_count: *occurrence_count,
