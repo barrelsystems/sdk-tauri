@@ -55,6 +55,7 @@ pub async fn send_check_in(
         event_id: Uuid::new_v4().to_string(),
         checked_in_at: now_iso8601(),
         sdk_version: params.sdk_version.to_string(),
+        adapter: "tauri-updater".to_string(),
         channel: params.channel.to_string(),
         observed_version: params.observed_version.to_string(),
         platform: params.platform.to_string(),

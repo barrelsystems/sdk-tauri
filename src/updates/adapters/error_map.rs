@@ -127,18 +127,18 @@ mod tests {
 
     #[test]
     fn an_opaque_tauri_error_falls_back_to_unknown_rather_than_misclassifying() {
-        let (mode, phase, platform_code) = map_updater_error(&UpdaterError::Tauri(
+        let (mode, phase, error_code) = map_updater_error(&UpdaterError::Tauri(
             tauri::Error::AssetNotFound(String::new()),
         ));
         assert_eq!(mode, Unknown);
         assert_eq!(phase, Phase::Unknown);
-        assert_eq!(platform_code, "Tauri");
+        assert_eq!(error_code, "Tauri");
     }
 
     #[test]
-    fn platform_code_is_always_the_real_variant_name_never_a_message_string() {
-        let (_, _, platform_code) = map_updater_error(&UpdaterError::UnsupportedOs);
-        assert_eq!(platform_code, "UnsupportedOs");
+    fn error_code_is_always_the_real_variant_name_never_a_message_string() {
+        let (_, _, error_code) = map_updater_error(&UpdaterError::UnsupportedOs);
+        assert_eq!(error_code, "UnsupportedOs");
     }
 
     #[test]

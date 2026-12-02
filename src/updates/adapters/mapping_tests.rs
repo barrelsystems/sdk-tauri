@@ -248,7 +248,7 @@ async fn receiving_all_bytes_does_not_mark_an_unverified_download_as_downloaded(
     assert_eq!(failure.failure_mode, UpdateFailureMode::SignatureInvalid);
     assert_eq!(failure.phase, Phase::Verify);
     assert_eq!(failure.platform, "tauri-updater");
-    assert_eq!(failure.platform_code, "Base64");
+    assert_eq!(failure.error_code, "Base64");
     assert!(matches!(adapter.state(), UpdateState::Failed { .. }));
     let snapshot = facts.snapshot().await;
     assert!(
@@ -283,10 +283,7 @@ async fn a_normal_no_update_cycle_is_idle_and_keeps_the_last_failure() {
     adapter.check_for_updates(app.handle(), &facts).await;
 
     assert_eq!(adapter.state(), UpdateState::Idle);
-    assert_eq!(
-        adapter.last_error().unwrap().platform_code,
-        failure.platform_code
-    );
+    assert_eq!(adapter.last_error().unwrap().error_code, failure.error_code);
     let states: Vec<_> = facts
         .snapshot()
         .await
@@ -329,14 +326,14 @@ async fn a_native_check_failure_reports_its_real_identifier_and_phase() {
     let failure = adapter.last_error().unwrap();
     assert_eq!(failure.failure_mode, UpdateFailureMode::ManifestUnreachable);
     assert_eq!(failure.phase, Phase::Check);
-    assert_eq!(failure.platform_code, "ReleaseNotFound");
+    assert_eq!(failure.error_code, "ReleaseNotFound");
     assert_eq!(failure.platform, "tauri-updater");
     assert_eq!(
         adapter.state(),
         UpdateState::Failed {
             category: crate::updates::models::failure::FailureCategory::Check,
-            code: UpdateFailureMode::ManifestUnreachable,
-            platform_code: "ReleaseNotFound".into(),
+            failure_mode: UpdateFailureMode::ManifestUnreachable,
+            error_code: "ReleaseNotFound".into(),
         }
     );
 }

@@ -39,12 +39,12 @@ pub enum UpdateState {
     /// Something in the check/download/install pipeline failed.
     #[serde(rename = "failed")]
     Failed {
-        /// The coarse grouping `code` belongs to.
+        /// The coarse grouping `failure_mode` belongs to.
         category: FailureCategory,
         /// The stable, cross-platform fingerprint for what went wrong.
-        code: UpdateFailureMode,
+        failure_mode: UpdateFailureMode,
         /// The adapter library's own error identifier, unmapped.
-        platform_code: String,
+        error_code: String,
     },
 }
 

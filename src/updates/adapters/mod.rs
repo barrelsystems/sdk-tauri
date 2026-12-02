@@ -203,8 +203,8 @@ impl Adapter {
                 self.set_state(facts, UpdateState::Available { release_notes });
             }
             Err(error) => {
-                let (failure_mode, phase, platform_code) = map_updater_error(&error);
-                self.record_failure(facts, failure_mode, phase, platform_code)
+                let (failure_mode, phase, error_code) = map_updater_error(&error);
+                self.record_failure(facts, failure_mode, phase, error_code)
                     .await;
             }
         }
@@ -245,8 +245,8 @@ impl Adapter {
                 self.set_state(facts, UpdateState::Downloaded);
             }
             Err(error) => {
-                let (failure_mode, phase, platform_code) = map_updater_error(&error);
-                self.record_failure(facts, failure_mode, phase, platform_code)
+                let (failure_mode, phase, error_code) = map_updater_error(&error);
+                self.record_failure(facts, failure_mode, phase, error_code)
                     .await;
             }
         }
@@ -296,8 +296,8 @@ impl Adapter {
         result: Result<(), tauri_plugin_updater::Error>,
     ) {
         if let Err(error) = result {
-            let (failure_mode, phase, platform_code) = map_updater_error(&error);
-            self.record_failure(facts, failure_mode, phase, platform_code)
+            let (failure_mode, phase, error_code) = map_updater_error(&error);
+            self.record_failure(facts, failure_mode, phase, error_code)
                 .await;
         }
     }
@@ -317,9 +317,9 @@ impl Adapter {
         facts: &BufferedFactsStore<R>,
         failure_mode: UpdateFailureMode,
         phase: Phase,
-        platform_code: &str,
+        error_code: &str,
     ) {
-        let (failure, state) = build_failure_state(PLATFORM, failure_mode, phase, platform_code);
+        let (failure, state) = build_failure_state(PLATFORM, failure_mode, phase, error_code);
         self.fail(state.clone(), failure.clone());
         facts.record_update_error(failure).await;
         facts.record_lifecycle_state(state).await;

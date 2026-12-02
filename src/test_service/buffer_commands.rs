@@ -19,8 +19,8 @@ pub enum FactObservation {
     #[serde(rename = "updateError")]
     UpdateError {
         /// The verbatim platform error identifier.
-        #[serde(rename = "platformCode")]
-        platform_code: String,
+        #[serde(rename = "errorCode")]
+        error_code: String,
     },
 }
 
@@ -34,12 +34,12 @@ pub async fn record_fact<R: Runtime>(app: &AppHandle<R>, fact: FactObservation) 
                 shared.facts.record_lifecycle_state(state).await;
             }
         }
-        FactObservation::UpdateError { platform_code } => {
+        FactObservation::UpdateError { error_code } => {
             let failure = crate::updates::error_taxonomy::build_failure_state(
                 "tauri-updater",
                 crate::updates::models::failure::UpdateFailureMode::Unknown,
                 crate::updates::models::failure::Phase::Download,
-                &platform_code,
+                &error_code,
             )
             .0;
             shared.facts.record_update_error(failure).await;
