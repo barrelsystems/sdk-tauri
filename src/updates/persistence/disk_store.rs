@@ -16,6 +16,7 @@ impl<R: Runtime> DiskStore<R> {
         let persistent = app
             .try_state::<StorageDirectory>()
             .is_none_or(|directory| directory.0.is_some());
+
         Self { app, persistent }
     }
 
@@ -30,9 +31,11 @@ impl<R: Runtime> DiskStore<R> {
         let app = self.app.clone();
         let path = path.to_path_buf();
         let key = key.to_string();
+
         tokio::task::spawn_blocking(move || {
             let store = app.store_builder(&path).disable_auto_save().build().ok()?;
             let _ = store.reload();
+
             store.get(&key)
         })
         .await
@@ -49,8 +52,10 @@ impl<R: Runtime> DiskStore<R> {
         let app = self.app.clone();
         let path = path.to_path_buf();
         let key = key.to_string();
+
         let _ = tokio::task::spawn_blocking(move || -> Option<()> {
             let store = app.store_builder(&path).disable_auto_save().build().ok()?;
+
             store.set(key, value);
             store.save().ok()
         })
@@ -67,6 +72,7 @@ impl<R: Runtime> DiskStore<R> {
         let Ok(store) = self.app.store_builder(path).disable_auto_save().build() else {
             return;
         };
+
         store.set(key.to_string(), value);
         let _ = store.save();
     }
@@ -83,10 +89,13 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("installation.json");
         let app = mock_app();
+
         app.manage(StorageDirectory(None));
+
         let store = crate::updates::persistence::installation_id::InstallationIdStore::new(
             app.handle().clone(),
         );
+
         let first = store.get_or_create(&path).await;
 
         assert_eq!(store.get_or_create(&path).await, first);
@@ -100,6 +109,7 @@ mod tests {
 
         let app = mock_app();
         let store = DiskStore::new(app.handle().clone());
+
         store
             .write(&path, "greeting", serde_json::json!("hello"))
             .await;
@@ -119,6 +129,7 @@ mod tests {
 
         let app = mock_app();
         let store = DiskStore::new(app.handle().clone());
+
         store
             .write(&path, "greeting", serde_json::json!("hello"))
             .await; // must not panic

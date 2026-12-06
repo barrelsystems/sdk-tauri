@@ -24,10 +24,12 @@ pub(crate) async fn dispatch_command(
         }).into_response(),
         AdapterCommand::TriggerLifecycle { event } => {
             if !test_service::resilience_commands::trigger_lifecycle(&event) { return StatusCode::BAD_REQUEST.into_response(); }
+
             Json(ResultWrapper { result: serde_json::Value::Null }).into_response()
         }
         AdapterCommand::SetBufferPersistence { mode } => {
             test_service::buffer_persistence_control::set_buffer_persistence(&state.app, mode).await;
+
             Json(ResultWrapper {
                 result: serde_json::Value::Null,
             })
@@ -72,6 +74,7 @@ pub(crate) async fn dispatch_command(
         .into_response(),
         AdapterCommand::CheckNow => {
             test_service::runtime::check_now(&state.app).await;
+
             Json(ResultWrapper {
                 result: serde_json::Value::Null,
             })
@@ -81,12 +84,16 @@ pub(crate) async fn dispatch_command(
             let Some(stage) = parse_stage(&stage) else {
                 return StatusCode::BAD_REQUEST.into_response();
             };
+
             let (reply, result) = tokio::sync::oneshot::channel();
+
             let _ = state
                 .request_tx
                 .send(ThreadRequest::PrepareAction { stage, reply })
                 .await;
+
             let _ = result.await;
+
             Json(ResultWrapper {
                 result: serde_json::Value::Null,
             })
@@ -96,7 +103,9 @@ pub(crate) async fn dispatch_command(
             let Some(stage) = parse_stage(&stage) else {
                 return StatusCode::BAD_REQUEST.into_response();
             };
+
             test_service::runtime::run_action(&state.app, stage).await;
+
             Json(ResultWrapper {
                 result: test_service::runtime::activity(),
             })
@@ -121,9 +130,12 @@ async fn send_adapter_request<T: serde::Serialize>(
     make_request: impl FnOnce(tokio::sync::oneshot::Sender<Option<T>>) -> ThreadRequest,
 ) -> Response {
     let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+
     if request_tx.send(make_request(reply_tx)).await.is_err() {
         return (StatusCode::INTERNAL_SERVER_ERROR, "adapter thread gone").into_response();
     }
+
     let result: Option<T> = reply_rx.await.unwrap_or(None);
+
     Json(ResultWrapper { result }).into_response()
 }

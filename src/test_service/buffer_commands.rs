@@ -27,6 +27,7 @@ pub enum FactObservation {
 /// Records through the same store used by the adapter and cadence.
 pub async fn record_fact<R: Runtime>(app: &AppHandle<R>, fact: FactObservation) {
     let shared = crate::shared_for(app).expect("SDK initialized");
+
     match fact {
         FactObservation::LifecycleState { state } => {
             // Mirrors `Adapter::set_state`'s own guard, injected or not.
@@ -42,6 +43,7 @@ pub async fn record_fact<R: Runtime>(app: &AppHandle<R>, fact: FactObservation) 
                 &error_code,
             )
             .0;
+
             shared.facts.record_update_error(failure).await;
         }
     }
@@ -50,24 +52,29 @@ pub async fn record_fact<R: Runtime>(app: &AppHandle<R>, fact: FactObservation) 
 /// Returns serialized facts without exposing private runtime types.
 pub async fn buffered_facts<R: Runtime>(app: &AppHandle<R>) -> serde_json::Value {
     let shared = crate::shared_for(app).expect("SDK initialized");
+
     serde_json::to_value(shared.facts.snapshot().await).expect("facts serialize")
 }
 
 /// Clears the current snapshot to establish an empty fixture.
 pub async fn clear_buffer<R: Runtime>(app: &AppHandle<R>) {
     let shared = crate::shared_for(app).expect("SDK initialized");
+
     shared.facts.clear(&shared.facts.snapshot().await).await;
 }
 
 /// Invalidates only the disk copy so exit persistence must restore the live buffer.
 pub fn prepare_buffer_exit<R: Runtime>(app: &AppHandle<R>) {
     use tauri_plugin_store::StoreExt;
+
     let path = directory()
         .expect("test storage")
         .join("barrel-buffered-facts.json");
+
     app.store(&path)
         .expect("buffer disk store")
         .set("facts", serde_json::json!([]));
+
     let _ = std::fs::remove_file(path);
 }
 
@@ -86,8 +93,10 @@ pub async fn record_facts<R: Runtime>(
 ) {
     if concurrent {
         let mut tasks = tokio::task::JoinSet::new();
+
         for fact in facts {
             let app = app.clone();
+
             tasks.spawn(async move {
                 record_fact(&app, fact).await;
             });
@@ -106,9 +115,12 @@ pub async fn record_facts<R: Runtime>(
 /// Reads the isolated persisted snapshot after pending writes complete.
 pub async fn persisted_buffer<R: Runtime>(app: &AppHandle<R>) -> serde_json::Value {
     wait_for_buffer_writes(app).await;
+
     let path = directory()
         .expect("test storage")
         .join("barrel-buffered-facts.json");
+
     let data = std::fs::read(path).expect("persisted facts");
+
     serde_json::from_slice(&data).expect("persisted JSON")
 }

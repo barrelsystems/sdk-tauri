@@ -50,9 +50,11 @@ async fn can_proceed(ctx: &ActionContext<'_>, adapter: &Adapter, stage: Stage) -
     .await;
 
     let held = matches!(eligibility, Some(UpdateEligibility::Held { .. }));
+
     if let Some(eligibility) = eligibility {
         adapter.set_eligibility(eligibility);
     }
+
     !held
 }
 
@@ -68,11 +70,14 @@ impl HostControl {
     pub(crate) async fn wait_until_idle(&self) {
         loop {
             let notified = self.action_idle.notified();
+
             tokio::pin!(notified);
             notified.as_mut().enable();
+
             if !self.action_in_progress.load(Ordering::SeqCst) {
                 return;
             }
+
             notified.await;
         }
     }
@@ -111,6 +116,7 @@ impl HostControl {
         facts: &BufferedFactsStore<R>,
     ) -> Result<(), ActionError> {
         let _reservation = reserve_action(self)?;
+
         if !matches!(adapter.state(), UpdateState::Available { .. }) {
             return Err(ActionError::NoUpdateAvailable);
         }
@@ -120,9 +126,11 @@ impl HostControl {
         }
 
         adapter.download_update(facts).await;
+
         if adapter.state() == UpdateState::Downloaded {
             self.pending_install.store(true, Ordering::SeqCst);
         }
+
         match adapter.state() {
             UpdateState::Downloaded => Ok(()),
             UpdateState::UpdateCancelled => Err(ActionError::Cancelled),
@@ -142,6 +150,7 @@ impl HostControl {
         version_expectation_path: &Path,
     ) -> Result<(), ActionError> {
         let _reservation = reserve_action(self)?;
+
         if adapter.state() != UpdateState::Downloaded {
             return Err(ActionError::NothingDownloadedYet);
         }
@@ -206,6 +215,7 @@ mod tests {
     // only the guard clause that returns before `can_proceed`'s network call.
     fn unreachable_ctx() -> ActionContext<'static> {
         static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+
         ActionContext {
             client: CLIENT.get_or_init(reqwest::Client::new),
             connection: BackendConnection {
@@ -268,18 +278,22 @@ mod tests {
     #[tokio::test]
     async fn apply_update_is_denied_without_installing_when_a_fresh_check_finds_a_hold() {
         use base64::{engine::general_purpose::STANDARD, Engine};
+        use ed25519_dalek::pkcs8::{spki::der::pem::LineEnding, EncodePublicKey};
         use ed25519_dalek::{Signer, SigningKey};
-        use pkcs8::EncodePublicKey;
         use std::io::{Read, Write};
 
         let signing_key = SigningKey::from_bytes(&[99; 32]);
+
         let trusted_key_pem = signing_key
             .verifying_key()
-            .to_public_key_pem(pkcs8::LineEnding::LF)
+            .to_public_key_pem(LineEnding::LF)
             .unwrap();
+
         let eligibility_json =
             r#"{"type":"held","issuedAt":"2026-01-01T00:00:00.000Z","environment":"production"}"#;
+
         let signature = STANDARD.encode(signing_key.sign(eligibility_json.as_bytes()).to_bytes());
+
         let response_body = format!(
             r#"{{"protocolVersion":1,"updateEligibility":{},"signature":"{}"}}"#,
             serde_json::to_string(eligibility_json).unwrap(),
@@ -290,25 +304,34 @@ mod tests {
         let base_url = format!("http://{}", listener.local_addr().unwrap());
         let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
         let (release_tx, release_rx) = std::sync::mpsc::channel();
+
         let server = std::thread::spawn(move || {
             let (mut socket, _) = listener.accept().unwrap();
+
             socket
                 .set_read_timeout(Some(std::time::Duration::from_secs(5)))
                 .unwrap();
+
             let mut request = Vec::new();
             let mut bytes = [0; 4096];
+
             loop {
                 let count = socket.read(&mut bytes).unwrap();
+
                 assert!(count > 0);
                 request.extend_from_slice(&bytes[..count]);
+
                 if request.windows(4).any(|window| window == b"\r\n\r\n") {
                     break;
                 }
             }
+
             let _ = entered_tx.send(());
+
             release_rx
                 .recv_timeout(std::time::Duration::from_secs(5))
                 .unwrap();
+
             write!(
                 socket,
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -322,14 +345,17 @@ mod tests {
         let adapter = Adapter::new();
         let app = mock_app();
         let facts = BufferedFactsStore::new(app.handle().clone());
+
         // Only `Adapter::set_state` can reach `Downloaded` outside a real
         // download -- widened to `pub(crate)` for exactly this.
         adapter.set_state(&facts, UpdateState::Downloaded);
         let version_expectations = VersionExpectationStore::new(app.handle().clone());
+
         let version_expectation_path =
             std::env::temp_dir().join("unused-version-expectation-held.json");
 
         let client = reqwest::Client::new();
+
         let ctx = ActionContext {
             client: &client,
             connection: BackendConnection {
@@ -350,11 +376,13 @@ mod tests {
             &version_expectations,
             &version_expectation_path,
         );
+
         tokio::pin!(operation);
         tokio::select! {
             result = &mut operation => panic!("authorization unexpectedly completed: {result:?}"),
             _ = entered_rx => {}
         }
+
         let concurrent = host_control
             .apply_update(
                 unreachable_ctx(),
@@ -364,6 +392,7 @@ mod tests {
                 &version_expectation_path,
             )
             .await;
+
         assert_eq!(concurrent, Err(ActionError::AlreadyInProgress));
         release_tx.send(()).unwrap();
         let applied = operation.await;
@@ -373,10 +402,12 @@ mod tests {
         // A verified Hold leaves the update downloaded; quit coordination must still finish
         // the requested application exit.
         assert_eq!(applied, Err(ActionError::Held));
+
         assert!(matches!(
             adapter.subscribe_status().borrow().eligibility,
             Some(UpdateEligibility::Held { .. })
         ));
+
         assert_eq!(adapter.state(), UpdateState::Downloaded);
     }
 

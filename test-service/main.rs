@@ -14,6 +14,7 @@ async fn main() {
         buffer_exit_probe::run_child(config).await;
         return;
     }
+
     if let Ok(config_json) = std::env::var(WORKER_ENV_VAR) {
         runtime::run(config_json).await;
         return;

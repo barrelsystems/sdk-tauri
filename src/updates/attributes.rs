@@ -23,9 +23,11 @@ fn truncate_to_byte_limit(value: &str, max_bytes: usize) -> String {
     }
 
     let mut end = max_bytes;
+
     while end > 0 && !value.is_char_boundary(end) {
         end -= 1;
     }
+
     value[..end].to_string()
 }
 
@@ -36,18 +38,22 @@ mod tests {
     #[test]
     fn keeps_at_most_twenty_keys() {
         let mut attributes = HashMap::new();
+
         for i in 0..30 {
             attributes.insert(format!("key{i}"), "value".to_string());
         }
+
         assert_eq!(bound_attributes(&attributes).len(), 20);
     }
 
     #[test]
     fn truncates_a_value_to_the_byte_limit_without_splitting_a_codepoint() {
         let mut attributes = HashMap::new();
+
         attributes.insert("k".to_string(), "é".repeat(200)); // 2 bytes each -> 400 bytes
         let bounded = bound_attributes(&attributes);
         let value = bounded.get("k").unwrap();
+
         assert!(value.len() <= 256);
         assert!(value.is_char_boundary(value.len()));
     }

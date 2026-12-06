@@ -45,6 +45,7 @@ pub async fn run() {
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
+
     println!("tauri test-service listening on http://127.0.0.1:{port}");
 
     axum::serve(listener, router).await.unwrap();
@@ -65,6 +66,7 @@ async fn create_adapter(
 ) -> Response {
     let directory =
         std::env::temp_dir().join(format!("barrel-tauri-runtime-{}", uuid::Uuid::new_v4()));
+
     let config_json = serde_json::json!({
         "directory": directory,
         "checkInBaseUrl": payload.check_in_base_url,
@@ -79,6 +81,7 @@ async fn create_adapter(
     .to_string();
 
     let exe = std::env::current_exe().expect("current_exe resolves");
+
     let mut child = match tokio::process::Command::new(exe)
         .env(WORKER_ENV_VAR, &config_json)
         .stdout(std::process::Stdio::piped())
@@ -97,12 +100,14 @@ async fn create_adapter(
 
     let stdout = child.stdout.take().expect("piped stdout is present");
     let mut lines: tokio::io::Lines<_> = tokio::io::BufReader::new(stdout).lines();
+
     let port = match tokio::time::timeout(Duration::from_secs(10), lines.next_line()).await {
         Ok(Ok(Some(line))) => match line.trim().parse::<u16>() {
             Ok(port) => port,
             Err(_) => {
                 let _ = child.kill().await;
                 let _ = tokio::fs::remove_dir_all(&directory).await;
+
                 return (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     format!("worker printed a non-port line: {line:?}"),
@@ -113,6 +118,7 @@ async fn create_adapter(
         _ => {
             let _ = child.kill().await;
             let _ = tokio::fs::remove_dir_all(&directory).await;
+
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "worker never printed its port",
@@ -122,6 +128,7 @@ async fn create_adapter(
     };
 
     let id = uuid::Uuid::new_v4().to_string();
+
     state.adapters.lock().await.insert(
         id.clone(),
         ChildAdapter {
@@ -141,9 +148,11 @@ async fn run_command(
 ) -> Response {
     let port = {
         let adapters = state.adapters.lock().await;
+
         let Some(adapter) = adapters.get(&id) else {
             return (StatusCode::NOT_FOUND, "unknown adapter").into_response();
         };
+
         adapter.port
     };
 
@@ -158,7 +167,9 @@ async fn run_command(
         Ok(response) => {
             let status = StatusCode::from_u16(response.status().as_u16())
                 .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+
             let body = response.text().await.unwrap_or_default();
+
             (
                 status,
                 [(axum::http::header::CONTENT_TYPE, "application/json")],
@@ -179,6 +190,7 @@ async fn destroy_adapter(State(state): State<RoutesState>, Path(id): Path<String
         let _ = adapter.child.kill().await;
         let _ = tokio::fs::remove_dir_all(adapter.directory).await;
     }
+
     // The endpoint declares no success schema, so the client expects
     // 204, not 200 -- confirmed against a real HttpApiClient decode error.
     StatusCode::NO_CONTENT.into_response()

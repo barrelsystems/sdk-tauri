@@ -38,10 +38,12 @@ pub(crate) fn before_buffer_write(path: &std::path::Path) {
 
     let (lock, changed) = &WRITE_GATE;
     let mut gate = lock.lock().unwrap();
+
     while gate.mode == BufferPersistenceMode::Blocked {
         gate.waiting = true;
         gate = changed.wait(gate).unwrap();
     }
+
     gate.waiting = false;
 }
 
@@ -59,17 +61,23 @@ pub fn release_buffer_write() {
 /// Changes only the isolated worker's disk conditions, not buffer behavior.
 pub async fn set_buffer_persistence<R: Runtime>(app: &AppHandle<R>, mode: BufferPersistenceMode) {
     let previous = WRITE_GATE.0.lock().unwrap().mode;
+
     release_buffer_write();
     wait_for_buffer_writes(app).await;
+
     let path = directory()
         .expect("test storage")
         .join("barrel-buffered-facts.json");
+
     if previous == BufferPersistenceMode::Failed {
         let _ = std::fs::remove_dir(&path);
     }
+
     if mode == BufferPersistenceMode::Failed {
         let _ = std::fs::remove_file(&path);
+
         std::fs::create_dir(&path).expect("failed-write fixture");
     }
+
     WRITE_GATE.0.lock().unwrap().mode = mode;
 }

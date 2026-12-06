@@ -1,5 +1,5 @@
 [package]
-name = "basic-tauri-app"
+name = "tauri-app"
 version = "1.0.0"
 description = "Example tauri-plugin-barrel-kit integration."
 edition = "2021"
@@ -8,7 +8,7 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
-serde = { version = "1", features = ["derive"] }
+tauri = { version = "2.13", features = [] }
+# generate_context! expands to JSON operations even without application-side JSON parsing.
 serde_json = "1"
 tauri-plugin-barrel-kit = { path = "../../.." }

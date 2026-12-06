@@ -36,11 +36,13 @@ impl Adapter {
     /// Starts idle, with no feed-URL override and nothing downloaded yet.
     pub fn new() -> Self {
         let (reportable_tx, _) = tokio::sync::watch::channel(UpdateState::Idle);
+
         let (status_tx, _) = tokio::sync::watch::channel(Status {
             state: UpdateState::Idle,
             eligibility: None,
             last_error: None,
         });
+
         Self {
             reportable_state: SyncMutex::new((UpdateState::Idle, 0)),
             reportable_tx,
@@ -77,6 +79,7 @@ impl Adapter {
 
     fn update_reportable_state(&self, state: UpdateState) {
         let mut current = self.reportable_state.lock().unwrap();
+
         current.0 = state;
         current.1 += 1;
     }
@@ -127,12 +130,14 @@ impl Adapter {
             facts.record_lifecycle_state_now(state.clone());
             self.reportable_tx.send_replace(state.clone());
         }
+
         self.status_tx.send_modify(|status| status.state = state);
     }
 
     pub(crate) fn fail(&self, new_state: UpdateState, failure: UpdateFailure) {
         self.update_reportable_state(new_state.clone());
         self.reportable_tx.send_replace(new_state.clone());
+
         self.status_tx.send_modify(|status| {
             status.state = new_state;
             status.last_error = Some(failure);
@@ -164,9 +169,11 @@ impl Adapter {
             ) {
                 return false;
             }
+
             status.state = UpdateState::Checking;
             true
         });
+
         if !claimed {
             return;
         }
@@ -186,6 +193,7 @@ impl Adapter {
                 .and_then(|builder| builder.build().map_err(|error| error.to_string())),
             None => app.updater().map_err(|error| error.to_string()),
         };
+
         let updater = match built {
             Ok(updater) => updater,
             Err(message) => {
@@ -199,11 +207,13 @@ impl Adapter {
             Ok(Some(update)) => {
                 facts.record_target_version(&update.version);
                 let release_notes = update.body.clone();
+
                 *self.pending_update.lock().await = Some(update);
                 self.set_state(facts, UpdateState::Available { release_notes });
             }
             Err(error) => {
                 let (failure_mode, phase, error_code) = map_updater_error(&error);
+
                 self.record_failure(facts, failure_mode, phase, error_code)
                     .await;
             }
@@ -222,16 +232,20 @@ impl Adapter {
         self.set_state(facts, UpdateState::Downloading { progress: None });
 
         let downloaded = std::sync::atomic::AtomicU64::new(0);
+
         let result = update
             .download(
                 move |chunk_length, content_length| {
                     let total = downloaded
                         .fetch_add(chunk_length as u64, std::sync::atomic::Ordering::Relaxed)
                         + chunk_length as u64;
+
                     let progress = content_length
                         .filter(|&len| len > 0)
                         .map(|len| ((total as f64 / len as f64) * 100.0).round() as u32);
+
                     let new_state = UpdateState::Downloading { progress };
+
                     self.set_state(facts, new_state);
                 },
                 || {},
@@ -246,6 +260,7 @@ impl Adapter {
             }
             Err(error) => {
                 let (failure_mode, phase, error_code) = map_updater_error(&error);
+
                 self.record_failure(facts, failure_mode, phase, error_code)
                     .await;
             }
@@ -268,6 +283,7 @@ impl Adapter {
             crate::updates::internal_defects::record_internal_defect(
                 "adapter:install-before-download",
             );
+
             return;
         };
 
@@ -297,6 +313,7 @@ impl Adapter {
     ) {
         if let Err(error) = result {
             let (failure_mode, phase, error_code) = map_updater_error(&error);
+
             self.record_failure(facts, failure_mode, phase, error_code)
                 .await;
         }
@@ -320,6 +337,7 @@ impl Adapter {
         error_code: &str,
     ) {
         let (failure, state) = build_failure_state(PLATFORM, failure_mode, phase, error_code);
+
         self.fail(state.clone(), failure.clone());
         facts.record_update_error(failure).await;
         facts.record_lifecycle_state(state).await;
@@ -357,6 +375,7 @@ mod tests {
                 last_error: None
             }
         );
+
         assert!(reportable.has_changed().unwrap());
         assert_eq!(*reportable.borrow_and_update(), UpdateState::Downloaded);
     }
@@ -366,6 +385,7 @@ mod tests {
         let adapter = Adapter::new();
         let app = mock_app();
         let facts = BufferedFactsStore::new(app.handle().clone());
+
         for state in [
             UpdateState::Available {
                 release_notes: None,
@@ -384,6 +404,7 @@ mod tests {
     fn subscribe_status_sees_a_failure_published_by_the_adapter() {
         let adapter = Adapter::new();
         let mut rx = adapter.subscribe_status();
+
         assert_eq!(
             *rx.borrow(),
             Status {
@@ -395,9 +416,11 @@ mod tests {
 
         let (failure, state) =
             build_failure_state(PLATFORM, UpdateFailureMode::Unknown, Phase::Unknown, "boom");
+
         adapter.fail(state.clone(), failure.clone());
 
         assert!(rx.has_changed().unwrap());
+
         assert_eq!(
             *rx.borrow_and_update(),
             Status {
@@ -416,6 +439,7 @@ mod tests {
 
         let (failure, state) =
             build_failure_state(PLATFORM, UpdateFailureMode::Unknown, Phase::Unknown, "boom");
+
         adapter.fail(state.clone(), failure.clone());
 
         assert_eq!(
@@ -426,6 +450,7 @@ mod tests {
                 last_error: Some(failure.clone())
             }
         );
+
         assert_eq!(
             *second.borrow_and_update(),
             Status {
@@ -439,8 +464,10 @@ mod tests {
     #[test]
     fn eligibility_and_last_error_start_at_none_before_either_ever_happens() {
         let adapter = Adapter::new();
+
         assert_eq!(adapter.eligibility(), None);
         assert_eq!(adapter.last_error(), None);
+
         assert_eq!(
             adapter.subscribe_status().borrow().clone(),
             crate::updates::models::status::Status {
@@ -454,13 +481,16 @@ mod tests {
     #[test]
     fn a_late_subscriber_reads_the_current_snapshot_without_a_replayed_log() {
         let adapter = Adapter::new();
+
         let (failure, state) =
             build_failure_state(PLATFORM, UpdateFailureMode::Unknown, Phase::Unknown, "boom");
+
         adapter.fail(state.clone(), failure.clone());
 
         // Late subscribers receive the complete current snapshot, including both failure
         // state and its classification.
         let late = adapter.subscribe_status();
+
         assert_eq!(
             *late.borrow(),
             Status {
@@ -469,6 +499,7 @@ mod tests {
                 last_error: Some(failure.clone())
             }
         );
+
         assert_eq!(
             adapter.subscribe_status().borrow().clone(),
             crate::updates::models::status::Status {
@@ -489,6 +520,7 @@ mod tests {
         let adapter = Adapter::new();
         let app = mock_app();
         let facts = BufferedFactsStore::new(app.handle().clone());
+
         // Nothing pending -- out-of-sequence call, returns before the
         // sync future is ever polled.
         adapter.quit_and_install(&facts, Box::pin(async {})).await;
@@ -497,6 +529,7 @@ mod tests {
             .get("adapter:install-before-download")
             .copied()
             .unwrap_or(0);
+
         assert_eq!(after, before + 1);
     }
 
@@ -505,10 +538,12 @@ mod tests {
         let adapter = Adapter::new();
         let app = mock_app();
         let facts = BufferedFactsStore::new(app.handle().clone());
+
         adapter.fail(
             UpdateState::Downloaded,
             build_failure_state(PLATFORM, UpdateFailureMode::Unknown, Phase::Unknown, "x").0,
         );
+
         assert_eq!(adapter.state(), UpdateState::Downloaded);
 
         adapter
@@ -520,6 +555,7 @@ mod tests {
 
         assert!(matches!(adapter.state(), UpdateState::Failed { .. }));
         let error = adapter.last_error().expect("a failure was recorded");
+
         assert_eq!(error.failure_mode, UpdateFailureMode::ExtractionFailed);
         assert_eq!(error.phase, Phase::Extract);
     }
@@ -564,10 +600,12 @@ mod tests {
         let adapter = Adapter::new();
         let app = mock_app();
         let facts = BufferedFactsStore::new(app.handle().clone());
+
         adapter.set_state(&facts, UpdateState::Checking);
 
         let (failure, state) =
             build_failure_state(PLATFORM, UpdateFailureMode::Unknown, Phase::Unknown, "boom");
+
         adapter.fail(state.clone(), failure);
 
         assert_eq!(adapter.reportable_snapshot().0, state);
@@ -578,12 +616,14 @@ mod tests {
         let adapter = Adapter::new();
         let app = mock_app();
         let facts = BufferedFactsStore::new(app.handle().clone());
+
         adapter.set_state(&facts, UpdateState::Downloaded);
 
         assert_eq!(
             *adapter.subscribe_status().borrow(),
             adapter.subscribe_status().borrow().clone()
         );
+
         assert_eq!(
             *adapter.subscribe_reportable_state().borrow(),
             adapter.reportable_snapshot().0
@@ -605,6 +645,7 @@ mod tests {
         );
 
         assert!(rx.has_changed().unwrap());
+
         assert_eq!(
             *rx.borrow_and_update(),
             Status {

@@ -33,7 +33,9 @@ pub fn parse_iso8601_to_epoch_millis(s: &str) -> Option<i64> {
     if s.len() != 24 || !s.ends_with('Z') || s.as_bytes().get(19) != Some(&b'.') {
         return None;
     }
+
     let parsed = OffsetDateTime::parse(s, &Rfc3339).ok()?;
+
     Some((parsed.unix_timestamp_nanos() / 1_000_000) as i64)
 }
 
@@ -73,10 +75,12 @@ mod tests {
             "2026-12-31T23:59:59.999Z",
         ] {
             let millis = parse_iso8601_to_epoch_millis(fixed).expect("fixed timestamp parses");
+
             let formatted = format_fixed(
                 OffsetDateTime::from_unix_timestamp_nanos(millis as i128 * 1_000_000)
                     .expect("millis back into a valid instant"),
             );
+
             assert_eq!(formatted, fixed);
         }
     }

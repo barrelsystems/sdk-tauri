@@ -64,7 +64,6 @@ The SDK itself exports no frontend bridge or commands.
 | Setting | Default | Purpose |
 | --- | --- | --- |
 | `project_token` | Required | Non-secret value identifying which Barrel project this install's check-ins belong to. Safe to embed in a distributed binary. |
-| `base_url` | Barrel endpoint | Reporting endpoint override for development. |
 | `debug` | `false` | Diagnostic logging. |
 | `updates` | Defaults below | Update-specific configuration. |
 
@@ -79,6 +78,14 @@ Fields inside `updates`:
 | `update_feed_url` | Updater configuration | Override the release feed. |
 | `artifact_public_key` | Updater configuration | Verify release artifacts with this public key; not an eligibility key. |
 | `hold_cache_max_age_ms` | 24 hours | Cached Hold lifetime in milliseconds; maximum seven days. |
+
+### Advanced reporting endpoint
+
+Normally omit `base_url` to report to Barrel Cloud at `https://ingest.barrel.codes`.
+The optional override supports controlled testing and support-directed endpoint changes.
+It preserves the SDK's existing signature-verification requirements.
+Configure `updates.update_feed_url` for the application's update feed.
+An endpoint override does not provide a self-hosted Barrel service.
 
 ## Update controls
 
@@ -116,7 +123,7 @@ fall back to your existing updater configuration when omitted.
 
 ## Examples and support
 
-- [Tauri example](examples/basic-tauri-app)
+- [Tauri example](examples/tauri-app)
 - [Report a problem](https://github.com/barrelsystems/sdk-tauri/issues)
 
 See the [example data flow](examples/README.md) for native subscriptions, transport

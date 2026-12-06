@@ -106,11 +106,14 @@ mod tests {
                 },
                 ..Default::default()
             };
+
             let expected = configured.as_deref().unwrap_or("stable").to_string();
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let base_url = format!("http://{}", listener.local_addr().unwrap());
+
             let server = std::thread::spawn(move || {
                 let (mut socket, _) = listener.accept().unwrap();
+
                 socket
                     .set_read_timeout(Some(Duration::from_secs(5)))
                     .unwrap();
@@ -120,6 +123,7 @@ mod tests {
 
                 loop {
                     let count = socket.read(&mut bytes).unwrap();
+
                     assert!(count > 0);
                     request.extend_from_slice(&bytes[..count]);
 
@@ -134,6 +138,7 @@ mod tests {
                 }
 
                 let body = r#"{"protocolVersion":1,"updateEligibility":"{}","signature":"sig"}"#;
+
                 write!(
                     socket,
                     "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -178,8 +183,10 @@ mod tests {
         let expected = 45 * 60 * 1000_u64;
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base_url = format!("http://{}", listener.local_addr().unwrap());
+
         let server = std::thread::spawn(move || {
             let (mut socket, _) = listener.accept().unwrap();
+
             socket
                 .set_read_timeout(Some(Duration::from_secs(5)))
                 .unwrap();
@@ -189,6 +196,7 @@ mod tests {
 
             loop {
                 let count = socket.read(&mut bytes).unwrap();
+
                 assert!(count > 0);
                 request.extend_from_slice(&bytes[..count]);
 
@@ -203,6 +211,7 @@ mod tests {
             }
 
             let body = r#"{"protocolVersion":1,"updateEligibility":"{}","signature":"sig"}"#;
+
             write!(
                 socket,
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",

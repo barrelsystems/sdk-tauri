@@ -3,8 +3,8 @@ use tauri::{AppHandle, Runtime};
 use tokio::sync::Mutex;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
+use ed25519_dalek::pkcs8::DecodePublicKey;
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
-use pkcs8::DecodePublicKey;
 
 use super::disk_store::DiskStore;
 use crate::updates::protocol::wire_types::CheckInResponse;
@@ -29,6 +29,7 @@ impl<R: Runtime> TrustedKeyStore<R> {
     /// check-in's update eligibility is verified.
     pub async fn get_or_create(&self, path: &Path, built_in_key_pem: &str) -> String {
         let mut cached = self.cached.lock().await;
+
         if let Some(key) = cached.as_ref() {
             return key.clone();
         }
@@ -39,6 +40,7 @@ impl<R: Runtime> TrustedKeyStore<R> {
             .await
             .and_then(|value| value.as_str().map(str::to_string))
             .unwrap_or_else(|| built_in_key_pem.to_string());
+
         *cached = Some(key.clone());
         key
     }
@@ -63,6 +65,7 @@ impl<R: Runtime> TrustedKeyStore<R> {
         // two concurrent rotations could otherwise leave the on-disk key
         // out of sync with whichever one `cached` ends up holding.
         let mut cached = self.cached.lock().await;
+
         let Some(current_key_pem) = cached.clone() else {
             return;
         };
@@ -96,11 +99,13 @@ fn verify_rotation(
     let current_key = VerifyingKey::from_public_key_pem(current_key_pem).ok()?;
     let signature_bytes = STANDARD.decode(next_public_key_signature).ok()?;
     let signature = Signature::from_slice(&signature_bytes).ok()?;
+
     current_key
         .verify(next_public_key_pem.as_bytes(), &signature)
         .ok()?;
 
     VerifyingKey::from_public_key_pem(next_public_key_pem).ok()?;
+
     Some(())
 }
 
@@ -108,8 +113,8 @@ fn verify_rotation(
 mod tests {
     use super::*;
     use crate::updates::persistence::test_support::mock_app;
+    use ed25519_dalek::pkcs8::{spki::der::pem::LineEnding, EncodePublicKey};
     use ed25519_dalek::{Signer, SigningKey};
-    use pkcs8::EncodePublicKey;
     use tempfile::NamedTempFile;
 
     // Fixed seeds rather than `SigningKey::generate` -- deterministic, and
@@ -117,10 +122,12 @@ mod tests {
     // distinct seed byte produces a distinct, valid keypair.
     fn keypair_from_seed(seed_byte: u8) -> (SigningKey, String) {
         let signing_key = SigningKey::from_bytes(&[seed_byte; 32]);
+
         let pem = signing_key
             .verifying_key()
-            .to_public_key_pem(pkcs8::LineEnding::LF)
+            .to_public_key_pem(LineEnding::LF)
             .unwrap();
+
         (signing_key, pem)
     }
 
@@ -141,11 +148,13 @@ mod tests {
     async fn get_or_create_falls_back_to_the_build_time_default_when_nothing_is_cached() {
         let file = NamedTempFile::new().unwrap();
         let path = file.path().to_path_buf();
+
         std::fs::remove_file(&path).unwrap();
 
         let app = mock_app();
         let store = TrustedKeyStore::new(app.handle().clone());
         let trusted = store.get_or_create(&path, "built-in-key-pem").await;
+
         assert_eq!(trusted, "built-in-key-pem");
     }
 
@@ -153,6 +162,7 @@ mod tests {
     async fn adopts_a_rotation_announcement_validly_signed_by_the_currently_trusted_key() {
         let file = NamedTempFile::new().unwrap();
         let path = file.path().to_path_buf();
+
         std::fs::remove_file(&path).unwrap();
 
         let (current_signing, current_pem) = keypair_from_seed(1);
@@ -161,7 +171,9 @@ mod tests {
 
         let app = mock_app();
         let store = TrustedKeyStore::new(app.handle().clone());
+
         store.get_or_create(&path, &current_pem).await;
+
         store
             .apply_rotation_if_present(
                 &path,
@@ -177,6 +189,7 @@ mod tests {
     {
         let file = NamedTempFile::new().unwrap();
         let path = file.path().to_path_buf();
+
         std::fs::remove_file(&path).unwrap();
 
         let (_current_signing, current_pem) = keypair_from_seed(3);
@@ -186,7 +199,9 @@ mod tests {
 
         let app = mock_app();
         let store = TrustedKeyStore::new(app.handle().clone());
+
         store.get_or_create(&path, &current_pem).await;
+
         store
             .apply_rotation_if_present(&path, &base_response(Some(next_pem), Some(next_signature)))
             .await;
@@ -198,12 +213,15 @@ mod tests {
     async fn fails_open_a_response_with_no_rotation_fields_leaves_the_current_key_untouched() {
         let file = NamedTempFile::new().unwrap();
         let path = file.path().to_path_buf();
+
         std::fs::remove_file(&path).unwrap();
 
         let (_signing, current_pem) = keypair_from_seed(6);
         let app = mock_app();
         let store = TrustedKeyStore::new(app.handle().clone());
+
         store.get_or_create(&path, &current_pem).await;
+
         store
             .apply_rotation_if_present(&path, &base_response(None, None))
             .await;
@@ -216,6 +234,7 @@ mod tests {
     ) {
         let file = NamedTempFile::new().unwrap();
         let path = file.path().to_path_buf();
+
         std::fs::remove_file(&path).unwrap();
 
         let (current_signing, current_pem) = keypair_from_seed(7);
@@ -224,7 +243,9 @@ mod tests {
 
         let app = mock_app();
         let store = TrustedKeyStore::new(app.handle().clone());
+
         store.get_or_create(&path, &current_pem).await;
+
         store
             .apply_rotation_if_present(&path, &base_response(Some(malformed_key), Some(signature)))
             .await;
@@ -236,6 +257,7 @@ mod tests {
     async fn persists_an_adopted_rotation_and_reloads_it_as_trusted_across_a_simulated_restart() {
         let file = NamedTempFile::new().unwrap();
         let path = file.path().to_path_buf();
+
         std::fs::remove_file(&path).unwrap();
 
         let (current_signing, current_pem) = keypair_from_seed(8);
@@ -244,7 +266,9 @@ mod tests {
 
         let first_app = mock_app();
         let first = TrustedKeyStore::new(first_app.handle().clone());
+
         first.get_or_create(&path, &current_pem).await;
+
         first
             .apply_rotation_if_present(
                 &path,
@@ -257,9 +281,11 @@ mod tests {
         // genuine disk read makes this pass.
         let second_app = mock_app();
         let second = TrustedKeyStore::new(second_app.handle().clone());
+
         let resolved = second
             .get_or_create(&path, "a-different-build-time-default")
             .await;
+
         assert_eq!(resolved, next_pem);
     }
 
@@ -268,6 +294,7 @@ mod tests {
         // `path`'s parent is a plain file, so `create_dir_all` can never
         // succeed -- the real shape of a blocked write, not a simulated one.
         let blocking_file = NamedTempFile::new().unwrap();
+
         let path = blocking_file
             .path()
             .join("subdir")
@@ -279,7 +306,9 @@ mod tests {
 
         let app = mock_app();
         let store = TrustedKeyStore::new(app.handle().clone());
+
         store.get_or_create(&path, &current_pem).await;
+
         store
             .apply_rotation_if_present(
                 &path,

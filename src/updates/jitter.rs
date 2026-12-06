@@ -3,10 +3,12 @@ const FNV_PRIME: u32 = 0x0100_0193;
 
 fn fnv1a(input: &str) -> u32 {
     let mut hash = FNV_OFFSET_BASIS;
+
     for byte in input.bytes() {
         hash ^= u32::from(byte);
         hash = hash.wrapping_mul(FNV_PRIME);
     }
+
     hash
 }
 
@@ -36,6 +38,7 @@ mod tests {
     fn stays_within_the_documented_magnitude_bounds() {
         for id in ["abc", "def", "a-real-uuid-looking-string", ""] {
             let fraction = compute_jitter_fraction(id);
+
             assert!(
                 fraction.abs() >= 0.10 && fraction.abs() <= 0.15,
                 "{id}: {fraction}"

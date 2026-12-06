@@ -9,6 +9,7 @@ static DEFECT_COUNTS: Mutex<Option<HashMap<&'static str, u64>>> = Mutex::new(Non
 pub fn record_internal_defect(cause: &'static str) {
     let mut guard = DEFECT_COUNTS.lock().unwrap();
     let counts = guard.get_or_insert_with(HashMap::new);
+
     *counts.entry(cause).or_insert(0) += 1;
 }
 
@@ -30,6 +31,7 @@ mod tests {
         record_internal_defect("test:records_and_tallies_a_defect_by_cause");
 
         let counts = get_internal_defect_counts();
+
         assert_eq!(
             counts.get("test:records_and_tallies_a_defect_by_cause"),
             Some(&2)

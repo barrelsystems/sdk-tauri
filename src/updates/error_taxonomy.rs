@@ -3,6 +3,7 @@ use crate::updates::models::state::UpdateState;
 
 fn failure_mode_title(failure_mode: UpdateFailureMode) -> &'static str {
     use UpdateFailureMode::*;
+
     match failure_mode {
         ManifestUnreachable => "Could not reach the update manifest.",
         ManifestParseFailed => "The update manifest could not be parsed.",
@@ -46,11 +47,13 @@ pub fn build_failure_state(
         platform: platform.to_string(),
         error_code: error_code.to_string(),
     };
+
     let state = UpdateState::Failed {
         category: category_for_phase(phase),
         failure_mode,
         error_code: error_code.to_string(),
     };
+
     (failure, state)
 }
 
@@ -61,6 +64,7 @@ mod tests {
     #[test]
     fn every_failure_mode_resolves_a_non_empty_title() {
         use UpdateFailureMode::*;
+
         for mode in [
             ManifestUnreachable,
             ManifestParseFailed,
@@ -111,12 +115,15 @@ mod tests {
         );
 
         assert_eq!(failure.phase, Phase::Download);
+
         assert_eq!(
             failure.failure_mode,
             UpdateFailureMode::DownloadTransportFailed
         );
+
         assert_eq!(failure.platform, "tauri-updater");
         assert_eq!(failure.error_code, "download-transport-failed");
+
         assert_eq!(
             state,
             UpdateState::Failed {

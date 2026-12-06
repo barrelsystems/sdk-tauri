@@ -51,6 +51,7 @@ fn fixed_signing_key() -> minisign::SecretKey {
             .expect("fixed test keypair decodes"),
     )
     .unwrap();
+
     // Tauri's own CLI (`signer generate`) always writes an encrypted-format
     // key, using an empty password when none is given -- not a true
     // unencrypted (KDF_NONE) key, despite the "without password" message.
@@ -76,6 +77,7 @@ pub(crate) enum ThreadRequest {
 pub async fn run(config_json: String) {
     let worker_config: WorkerConfig =
         serde_json::from_str(&config_json).expect("parent already validated this JSON");
+
     let signing_key = std::sync::Arc::new(fixed_signing_key());
 
     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
@@ -87,14 +89,17 @@ pub async fn run(config_json: String) {
     std::thread::spawn(move || {
         run_adapter_thread(worker_config, signing_key, request_rx, ready_tx)
     });
+
     let app = ready_rx.await.expect("adapter thread died before starting");
     let state = DispatchState { request_tx, app };
+
     let router = Router::new()
         .route("/command", post(crate::dispatch::dispatch_command))
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
+
     println!("{port}");
     std::io::stdout().flush().ok();
 
@@ -116,12 +121,15 @@ fn run_adapter_thread(
 
     runtime.block_on(async move {
         test_service::resilience_commands::configure(config.lifecycle.unwrap_or(false));
+
         if config.installation_persistence.as_deref() == Some("failed") {
             std::fs::create_dir_all(config.directory.join("barrel-installation.json"))
                 .expect("failed installation fixture");
         }
+
         test_service::runtime::configure(config.directory, &config.public_key_pem)
             .expect("isolated storage");
+
         let mock_server = MockUpdateServer::start(signing_key).await;
         let update_feed_url = mock_server.update_url();
 
@@ -140,6 +148,7 @@ fn run_adapter_thread(
         };
 
         let builder = mock_builder().barrel_kit(config);
+
         let app = builder
             .build(crate::test_context())
             .expect("mock app builds");

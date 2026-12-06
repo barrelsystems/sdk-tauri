@@ -48,10 +48,12 @@ mod tests {
     async fn returns_none_when_nothing_was_ever_expected() {
         let file = NamedTempFile::new().unwrap();
         let path = file.path().to_path_buf();
+
         std::fs::remove_file(&path).unwrap();
 
         let app = mock_app();
         let store = VersionExpectationStore::new(app.handle().clone());
+
         assert_eq!(store.read(&path).await, None);
     }
 
@@ -59,16 +61,19 @@ mod tests {
     async fn persists_an_expected_version_and_reads_it_back_after_a_simulated_restart() {
         let file = NamedTempFile::new().unwrap();
         let path = file.path().to_path_buf();
+
         std::fs::remove_file(&path).unwrap();
 
         let first_app = mock_app();
         let first = VersionExpectationStore::new(first_app.handle().clone());
+
         first.set(&path, "2.0.0").await;
 
         // A separate mock app/AppHandle -- no in-memory cache survives
         // from `first`, so this can only pass by genuinely reading `path`.
         let second_app = mock_app();
         let second = VersionExpectationStore::new(second_app.handle().clone());
+
         assert_eq!(second.read(&path).await, Some("2.0.0".to_string()));
     }
 
@@ -76,15 +81,18 @@ mod tests {
     async fn clearing_the_expectation_persists_across_a_restart() {
         let file = NamedTempFile::new().unwrap();
         let path = file.path().to_path_buf();
+
         std::fs::remove_file(&path).unwrap();
 
         let app = mock_app();
         let store = VersionExpectationStore::new(app.handle().clone());
+
         store.set(&path, "2.0.0").await;
         store.clear(&path).await;
 
         let second_app = mock_app();
         let second = VersionExpectationStore::new(second_app.handle().clone());
+
         assert_eq!(second.read(&path).await, None);
     }
 }

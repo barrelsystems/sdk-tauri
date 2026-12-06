@@ -7,6 +7,7 @@ fn main() {
         // native controls that require the version-6 activation context.
         let manifest = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("tests/windows-app-manifest.xml");
+
         println!("cargo:rerun-if-changed={}", manifest.display());
         println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
         println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());

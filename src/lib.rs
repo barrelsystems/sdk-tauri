@@ -38,9 +38,11 @@ pub trait BarrelKitExt<R: Runtime> {
 impl<R: Runtime> BarrelKitExt<R> for tauri::Builder<R> {
     fn barrel_kit(self, config: InitConfig) -> Self {
         let mut updater_builder = tauri_plugin_updater::Builder::new();
+
         if let Some(artifact_public_key) = config.updates.artifact_public_key.clone() {
             updater_builder = updater_builder.pubkey(artifact_public_key);
         }
+
         self.plugin(updater_builder.build())
             .plugin(tauri_plugin_store::Builder::default().build())
             .plugin(plugin(config))
@@ -68,14 +70,17 @@ fn plugin<R: Runtime>(config: InitConfig) -> TauriPlugin<R> {
                     "Barrel: init() requires a non-empty `project_token`.",
                 )));
             }
+
             if let Err(err) = validate_hold_cache_max_age(config.updates.hold_cache_max_age_ms) {
                 return Err(Box::new(err));
             }
 
             let adapter = std::sync::Arc::new(updates::adapters::Adapter::new());
+
             app.manage(adapter.clone());
             let app_handle = app.clone();
             let config = config.clone();
+
             tauri::async_runtime::spawn(async move {
                 bootstrap(app_handle, config, adapter).await;
             });
@@ -100,6 +105,7 @@ fn plugin<R: Runtime>(config: InitConfig) -> TauriPlugin<R> {
                     shared
                         .installation_ids
                         .flush_sync(&shared.installation_id_path);
+
                     shared.facts.flush_sync();
                 }
             }
@@ -118,6 +124,7 @@ fn validate_hold_cache_max_age(
             ));
         }
     }
+
     Ok(())
 }
 
@@ -156,6 +163,7 @@ mod tests {
                 Err(error) => error,
                 Ok(_) => panic!("invalid configuration must fail before bootstrap"),
             };
+
             assert!(error.to_string().contains("Barrel:"));
         }
     }
@@ -178,6 +186,7 @@ mod tests {
     fn unused_temp_path() -> std::path::PathBuf {
         let file = tempfile::NamedTempFile::new().unwrap();
         let path = file.path().to_path_buf();
+
         std::fs::remove_file(&path).unwrap();
         path
     }
@@ -189,6 +198,7 @@ mod tests {
         let facts = BufferedFactsStore::new(app.handle().clone());
         let version_expectations = VersionExpectationStore::new(app.handle().clone());
         let path = unused_temp_path();
+
         version_expectations.set(&path, &running_version).await;
 
         check_version_expectation(app.handle(), &facts, &version_expectations, &path).await;
@@ -204,6 +214,7 @@ mod tests {
         let facts = BufferedFactsStore::new(app.handle().clone());
         let version_expectations = VersionExpectationStore::new(app.handle().clone());
         let path = unused_temp_path();
+
         version_expectations
             .set(&path, &format!("{running_version}-not-running"))
             .await;
@@ -212,6 +223,7 @@ mod tests {
 
         assert_eq!(version_expectations.read(&path).await, None);
         let snapshot = facts.snapshot().await;
+
         assert_eq!(snapshot.len(), 1);
     }
 }

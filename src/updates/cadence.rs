@@ -45,6 +45,7 @@ pub fn start_cadence<R: Runtime>(shared: Arc<UpdateRuntime<R>>) -> Arc<Notify> {
         .updates
         .check_in_interval_ms
         .unwrap_or(DEFAULT_INTERVAL_MS);
+
     if requested_interval < MIN_INTERVAL_MS {
         (shared.log)(&format!(
             "cadence: requested interval {requested_interval}ms is below the {MIN_INTERVAL_MS}ms floor, clamped"
@@ -66,6 +67,7 @@ pub fn start_cadence<R: Runtime>(shared: Arc<UpdateRuntime<R>>) -> Arc<Notify> {
     #[cfg(feature = "test-service")]
     if crate::test_service::runtime::directory().is_some() {
         crate::test_service::resilience_commands::record_interval(jittered_interval_ms);
+
         if !crate::test_service::resilience_commands::automatic_cadence() {
             return focus_trigger;
         }
@@ -73,11 +75,13 @@ pub fn start_cadence<R: Runtime>(shared: Arc<UpdateRuntime<R>>) -> Arc<Notify> {
 
     let shared_for_loop = shared.clone();
     let focus_trigger_for_loop = focus_trigger.clone();
+
     tauri::async_runtime::spawn(run_schedule(
         Duration::from_millis(jittered_interval_ms),
         focus_trigger_for_loop,
         move || {
             let shared = shared_for_loop.clone();
+
             tauri::async_runtime::spawn(async move {
                 tick(&shared).await;
             });
@@ -96,12 +100,14 @@ async fn run_state_sync_debounce<R: Runtime>(shared: Arc<UpdateRuntime<R>>) {
     let mut rx = shared.adapter.subscribe_reportable_state();
     let shared_for_fire = shared.clone();
     let shared_for_target = shared.clone();
+
     debounce_reportable_changes(
         &mut rx,
         STATE_SYNC_DEBOUNCE,
         move || shared_for_target.facts.latest_target_observation(),
         move || {
             let shared = shared_for_fire.clone();
+
             tauri::async_runtime::spawn(async move {
                 sync_state_now(&shared).await;
             });
@@ -119,6 +125,7 @@ async fn debounce_reportable_changes(
     on_fire: impl Fn() + Send + 'static,
 ) {
     let mut last_target = None;
+
     loop {
         loop {
             if rx.changed().await.is_err() {
@@ -136,6 +143,7 @@ async fn debounce_reportable_changes(
         if let Some(target) = read_target() {
             last_target = Some(target);
         }
+
         on_fire();
 
         // Trailing edge: further reportable changes before the window
@@ -143,6 +151,7 @@ async fn debounce_reportable_changes(
         // what actually bounds a progress-burst's request rate.
         let mut deadline = tokio::time::Instant::now() + debounce;
         let mut more_arrived = false;
+
         loop {
             tokio::select! {
                 _ = tokio::time::sleep_until(deadline) => break,
@@ -176,7 +185,9 @@ async fn debounce_reportable_changes(
 async fn run_schedule(period: Duration, focus: Arc<Notify>, tick: impl Fn() + Send + 'static) {
     tick();
     let mut timer = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+
     timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
     loop {
         tokio::select! {
             _ = timer.tick() => {}
@@ -196,10 +207,12 @@ pub(crate) async fn resolve_connection_fields<R: Runtime>(
         .base_url
         .clone()
         .unwrap_or_else(|| crate::updates::keys::DEFAULT_BASE_URL.to_string());
+
     let trusted_key_pem = trusted_keys
         .current()
         .await
         .unwrap_or_else(|| crate::updates::keys::PUBLIC_ED25519_KEY_PEM.to_string());
+
     (base_url, trusted_key_pem)
 }
 
@@ -216,6 +229,7 @@ async fn with_in_flight_guard(
         log(&format!("{what}: skipped, a check-in is already in flight"));
         return;
     };
+
     in_flight.store(true, Ordering::SeqCst);
     body.await;
     in_flight.store(false, Ordering::SeqCst);
@@ -232,10 +246,12 @@ pub(crate) async fn tick<R: Runtime>(shared: &Arc<UpdateRuntime<R>>) {
             async {
                 let (base_url, trusted_key_pem) =
                     resolve_connection_fields(&shared.config, &shared.trusted_keys).await;
+
                 send_check_in_now(shared, &base_url, &trusted_key_pem).await;
             },
         )
         .await;
+
         return;
     }
 
@@ -260,6 +276,7 @@ pub(crate) async fn tick<R: Runtime>(shared: &Arc<UpdateRuntime<R>>) {
                 .updates
                 .hold_cache_max_age_ms
                 .unwrap_or(DEFAULT_HOLD_CACHE_MAX_AGE_MS);
+
             if !eligibility_holds_the_vendor_check(
                 shared.adapter.eligibility().as_ref(),
                 hold_cache_max_age_ms,
@@ -272,6 +289,7 @@ pub(crate) async fn tick<R: Runtime>(shared: &Arc<UpdateRuntime<R>>) {
             }
 
             let ctx = shared.action_context(&base_url, &trusted_key_pem);
+
             shared
                 .host_control
                 .maybe_download(
@@ -286,6 +304,7 @@ pub(crate) async fn tick<R: Runtime>(shared: &Arc<UpdateRuntime<R>>) {
             // a state-triggered sync must still be able to acquire this same
             // lock and report `downloading` while a download is in flight.
             let _send_guard = shared.check_in_lock.lock().await;
+
             send_check_in_now(shared, &base_url, &trusted_key_pem).await;
         },
     )
@@ -297,6 +316,7 @@ pub(crate) async fn tick<R: Runtime>(shared: &Arc<UpdateRuntime<R>>) {
 async fn sync_state_now<R: Runtime>(shared: &UpdateRuntime<R>) {
     let revision = shared.adapter.reportable_snapshot().1;
     let _guard = shared.check_in_lock.lock().await;
+
     // The heartbeat may already have included the transition while we waited.
     let has_unsent_target = shared
         .facts
@@ -304,12 +324,16 @@ async fn sync_state_now<R: Runtime>(shared: &UpdateRuntime<R>) {
         .await
         .iter()
         .any(|fact| matches!(fact, BufferedFact::TargetVersion { .. }));
+
     if !has_unsent_target && revision <= shared.last_attempted_revision.load(Ordering::SeqCst) {
         return;
     }
+
     shared.in_flight.store(true, Ordering::SeqCst);
+
     let (base_url, trusted_key_pem) =
         resolve_connection_fields(&shared.config, &shared.trusted_keys).await;
+
     send_check_in_now(shared, &base_url, &trusted_key_pem).await;
     shared.in_flight.store(false, Ordering::SeqCst);
 }
@@ -329,9 +353,11 @@ pub(super) async fn send_check_in_now<R: Runtime>(
     let buffered_facts = shared.facts.snapshot().await;
 
     let (lifecycle_state, revision) = shared.adapter.reportable_snapshot();
+
     shared
         .last_attempted_revision
         .fetch_max(revision, Ordering::SeqCst);
+
     let response = send_check_in(
         &shared.client,
         CheckInParams {
@@ -401,9 +427,11 @@ fn eligibility_holds_the_vendor_check(
     else {
         return false;
     };
+
     let Some(issued_at_millis) = parse_iso8601_to_epoch_millis(issued_at) else {
         return false;
     };
+
     if (now_millis - issued_at_millis) as u64 > hold_cache_max_age_ms {
         return false;
     }
@@ -415,6 +443,7 @@ fn eligibility_holds_the_vendor_check(
             }
         }
     }
+
     true
 }
 
@@ -435,17 +464,20 @@ mod tests {
     #[test]
     fn clamp_interval_ms_passes_an_in_range_request_through_unchanged() {
         let requested = MIN_INTERVAL_MS + 1;
+
         assert_eq!(clamp_interval_ms(requested), requested);
     }
 
     #[tokio::test(start_paused = true)]
     async fn target_discovery_bypasses_an_open_progress_window_once() {
         use crate::updates::models::state::UpdateState;
+
         let (tx, mut rx) = tokio::sync::watch::channel(UpdateState::Idle);
         let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let observed = count.clone();
         let target = Arc::new(std::sync::Mutex::new(None));
         let read_target = target.clone();
+
         let task = tokio::spawn(async move {
             debounce_reportable_changes(
                 &mut rx,
@@ -457,17 +489,23 @@ mod tests {
             )
             .await;
         });
+
         tx.send(UpdateState::Downloading { progress: Some(1) })
             .unwrap();
+
         tokio::task::yield_now().await;
         assert_eq!(count.load(Ordering::Relaxed), 1);
         *target.lock().unwrap() = Some(uuid::Uuid::new_v4());
+
         tx.send(UpdateState::Downloading { progress: Some(2) })
             .unwrap();
+
         tokio::task::yield_now().await;
         assert_eq!(count.load(Ordering::Relaxed), 2);
+
         tx.send(UpdateState::Downloading { progress: Some(3) })
             .unwrap();
+
         tokio::task::yield_now().await;
         assert_eq!(count.load(Ordering::Relaxed), 2);
         task.abort();
@@ -481,25 +519,32 @@ mod tests {
             key_rotation::TrustedKeyStore, version_expectation::VersionExpectationStore,
         };
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
         let app = crate::updates::persistence::test_support::mock_app();
         let handle = app.handle().clone();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base_url = format!("http://{}", listener.local_addr().unwrap());
+
         let received = tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut request = Vec::new();
             let mut chunk = [0u8; 4096];
+
             loop {
                 let count = socket.read(&mut chunk).await.unwrap();
+
                 assert_ne!(count, 0);
                 request.extend_from_slice(&chunk[..count]);
+
                 if String::from_utf8_lossy(&request).contains("lifecycleState") {
                     break;
                 }
             }
+
             socket.write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
             String::from_utf8(request).unwrap()
         });
+
         let shared = Arc::new(UpdateRuntime {
             app: handle.clone(),
             client: reqwest::Client::new(),
@@ -524,15 +569,20 @@ mod tests {
             tick_lock: tokio::sync::Mutex::new(()),
             check_in_lock: tokio::sync::Mutex::new(()),
         });
+
         shared.adapter.set_state(
             &shared.facts,
             crate::updates::State::Downloading { progress: Some(25) },
         );
+
         let native_work = shared.tick_lock.lock().await;
+
         tokio::time::timeout(Duration::from_secs(2), tick(&shared))
             .await
             .unwrap();
+
         let request = received.await.unwrap();
+
         assert!(request.contains("downloading"));
         assert!(shared.tick_lock.try_lock().is_err());
         drop(native_work);
@@ -543,6 +593,7 @@ mod tests {
         let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let focus = Arc::new(Notify::new());
         let observed = count.clone();
+
         let task = tokio::spawn(run_schedule(
             Duration::from_secs(100),
             focus.clone(),
@@ -550,6 +601,7 @@ mod tests {
                 observed.fetch_add(1, Ordering::Relaxed);
             },
         ));
+
         tokio::task::yield_now().await;
         assert_eq!(count.load(Ordering::Relaxed), 1);
         tokio::time::advance(Duration::from_secs(40)).await;
@@ -579,6 +631,7 @@ mod tests {
             until: None,
             release_notes: None,
         };
+
         let now = millis("2026-01-01T01:00:00.000Z"); // 1h later, under the 24h default
         assert!(eligibility_holds_the_vendor_check(
             Some(&held),
@@ -603,6 +656,7 @@ mod tests {
             environment: "production".to_string(),
             release_notes: None,
         };
+
         assert!(!eligibility_holds_the_vendor_check(
             Some(&unrestricted),
             DEFAULT_HOLD_CACHE_MAX_AGE_MS,
@@ -619,6 +673,7 @@ mod tests {
             until: None,
             release_notes: None,
         };
+
         let now = millis("2026-01-03T00:00:00.000Z"); // 2 days later, past the 24h default
         assert!(!eligibility_holds_the_vendor_check(
             Some(&held),
@@ -634,6 +689,7 @@ mod tests {
         let (tx, mut rx) = tokio::sync::watch::channel(UpdateState::Idle);
         let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let observed = count.clone();
+
         let task = tokio::spawn(async move {
             debounce_reportable_changes(
                 &mut rx,
@@ -669,6 +725,7 @@ mod tests {
         let (tx, mut rx) = tokio::sync::watch::channel(UpdateState::Idle);
         let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let observed = count.clone();
+
         let task = tokio::spawn(async move {
             debounce_reportable_changes(
                 &mut rx,
@@ -683,12 +740,15 @@ mod tests {
 
         tx.send(UpdateState::Downloading { progress: Some(10) })
             .unwrap();
+
         tokio::task::yield_now().await;
         assert_eq!(count.load(Ordering::Relaxed), 1); // leading fire, no wait
 
         tokio::time::advance(Duration::from_secs(3)).await;
+
         tx.send(UpdateState::Downloading { progress: Some(20) })
             .unwrap();
+
         tokio::task::yield_now().await;
         tokio::time::advance(Duration::from_secs(3)).await;
         tokio::task::yield_now().await;
@@ -712,6 +772,7 @@ mod tests {
         let (tx, mut rx) = tokio::sync::watch::channel(UpdateState::Idle);
         let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let observed = count.clone();
+
         let task = tokio::spawn(async move {
             debounce_reportable_changes(
                 &mut rx,
@@ -734,6 +795,7 @@ mod tests {
         // A reportable change fires immediately (leading edge).
         tx.send(UpdateState::Downloading { progress: None })
             .unwrap();
+
         tokio::task::yield_now().await;
         assert_eq!(count.load(Ordering::Relaxed), 1);
 
@@ -759,8 +821,10 @@ mod tests {
             until: Some("2026-01-01T12:00:00.000Z".to_string()),
             release_notes: None,
         };
+
         // 1h past `until`, but well within the 24h default ceiling.
         let now = millis("2026-01-01T13:00:00.000Z");
+
         assert!(!eligibility_holds_the_vendor_check(
             Some(&held),
             DEFAULT_HOLD_CACHE_MAX_AGE_MS,

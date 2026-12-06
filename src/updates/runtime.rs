@@ -75,7 +75,9 @@ pub(crate) async fn perform_apply<R: Runtime>(
 ) -> Result<(), super::ActionError> {
     let (base_url, trusted_key_pem) =
         super::cadence::resolve_connection_fields(&shared.config, &shared.trusted_keys).await;
+
     let ctx = shared.action_context(&base_url, &trusted_key_pem);
+
     let result = shared
         .host_control
         .apply_update(
@@ -86,6 +88,7 @@ pub(crate) async fn perform_apply<R: Runtime>(
             &shared.version_expectation_path,
         )
         .await;
+
     #[cfg(feature = "test-service")]
     if test_service::runtime::directory().is_some() {
         return result;
@@ -107,7 +110,9 @@ pub(crate) async fn finish_quit_deferral<R: Runtime>(app: AppHandle<R>) {
     let Some(shared) = shared_for::<R>(&app) else {
         return;
     };
+
     shared.host_control.wait_until_idle().await;
+
     if !matches!(shared.adapter.state(), super::State::Downloaded)
         || perform_apply(shared.clone()).await.is_err()
     {
@@ -134,6 +139,7 @@ pub(crate) async fn check_version_expectation<R: Runtime>(
     };
 
     let running_version = app.package_info().version.to_string();
+
     if expected_version != running_version {
         let (failure, _) = super::error_taxonomy::build_failure_state(
             "version-check",
@@ -141,6 +147,7 @@ pub(crate) async fn check_version_expectation<R: Runtime>(
             crate::updates::models::failure::Phase::Install,
             &format!("expected {expected_version}, running {running_version}"),
         );
+
         facts
             .record_expected_version_error(failure, expected_version)
             .await;
@@ -178,6 +185,7 @@ pub(crate) async fn bootstrap<R: Runtime>(
     app.manage(super::persistence::disk_store::StorageDirectory(
         data_directory.clone(),
     ));
+
     // Paths remain identifiers in memory-only mode; DiskStore owns the I/O guard.
     let data_dir = data_directory.unwrap_or_default();
 
@@ -190,15 +198,18 @@ pub(crate) async fn bootstrap<R: Runtime>(
     let installation_id = installation_ids.get_or_create(&installation_id_path).await;
 
     let facts = BufferedFactsStore::new(app.clone());
+
     facts.configure(&facts_path).await;
     facts.set_channel(config.updates.channel.as_deref().unwrap_or("stable"));
 
     let trusted_keys = TrustedKeyStore::new(app.clone());
+
     trusted_keys
         .get_or_create(&trusted_key_path, super::keys::PUBLIC_ED25519_KEY_PEM)
         .await;
 
     let version_expectations = VersionExpectationStore::new(app.clone());
+
     check_version_expectation(
         &app,
         &facts,
@@ -210,6 +221,7 @@ pub(crate) async fn bootstrap<R: Runtime>(
     let client = reqwest::Client::new();
 
     adapter.restore_error(facts.latest_update_error());
+
     if let Some(url) = config.updates.update_feed_url.clone() {
         adapter.set_feed_url(url);
     }
