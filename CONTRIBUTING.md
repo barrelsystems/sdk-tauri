@@ -38,11 +38,11 @@ cargo test
 cargo build
 ```
 
-The example app under `examples/basic-tauri-app/src-tauri` builds
+The example app under `examples/tauri-app/src-tauri` builds
 separately and is also checked in CI:
 
 ```sh
-cd examples/basic-tauri-app/src-tauri && cargo build
+cd examples/tauri-app/src-tauri && cargo build
 ```
 
 CI additionally runs the shared cross-SDK conformance suite against this

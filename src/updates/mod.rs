@@ -37,6 +37,7 @@ pub use models::action_error::ActionError;
 /// Complete snapshots, initially current and subsequently coalesced by the receiver.
 pub fn subscribe<R: Runtime>(app: &AppHandle<R>) -> Option<tokio::sync::watch::Receiver<Status>> {
     use tauri::Manager;
+
     app.try_state::<Arc<adapters::Adapter>>()
         .map(|adapter| adapter.subscribe_status())
 }
@@ -51,7 +52,9 @@ pub(crate) async fn perform_download<R: Runtime>(
 ) -> Result<(), ActionError> {
     let (base_url, trusted_key_pem) =
         cadence::resolve_connection_fields(&shared.config, &shared.trusted_keys).await;
+
     let ctx = shared.action_context(&base_url, &trusted_key_pem);
+
     shared
         .host_control
         .download_update(&ctx, &shared.adapter, &shared.facts)
@@ -73,11 +76,14 @@ mod tests {
         let app = tauri::test::mock_builder()
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
+
         assert!(subscribe(app.handle()).is_none());
 
         let adapter = Arc::new(adapters::Adapter::new());
+
         app.manage(adapter.clone());
         let first = subscribe(app.handle()).unwrap();
+
         assert_eq!(first.borrow().state, State::Idle);
         assert_eq!(first.borrow().eligibility, None);
         assert_eq!(first.borrow().last_error, None);
@@ -89,8 +95,10 @@ mod tests {
             until: None,
             release_notes: None,
         };
+
         adapter.set_eligibility(held.clone());
         let mut late = subscribe(app.handle()).unwrap();
+
         assert_eq!(late.borrow_and_update().eligibility, Some(held));
         drop(first);
 
@@ -99,6 +107,7 @@ mod tests {
             environment: "test".into(),
             release_notes: None,
         };
+
         adapter.set_eligibility(unrestricted.clone());
         assert!(late.has_changed().unwrap());
         assert_eq!(late.borrow_and_update().eligibility, Some(unrestricted));
@@ -112,13 +121,17 @@ mod tests {
         let app = tauri::test::mock_builder()
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
+
         let adapter = Arc::new(adapters::Adapter::new());
+
         app.manage(adapter.clone());
 
         let facts_app = mock_app();
+
         let facts = crate::updates::persistence::buffered_facts::BufferedFactsStore::new(
             facts_app.handle().clone(),
         );
+
         adapter.set_state(
             &facts,
             State::Available {
@@ -132,10 +145,13 @@ mod tests {
             priority: None,
             release_notes: Some("Backend-authored notes.".into()),
         };
+
         adapter.set_eligibility(eligible.clone());
 
         let snapshot = subscribe(app.handle()).unwrap().borrow().clone();
+
         assert_eq!(snapshot.eligibility, Some(eligible));
+
         assert_eq!(
             snapshot.state,
             State::Available {
@@ -154,6 +170,7 @@ mod tests {
             download(app.handle()).await,
             Err(ActionError::NotReady)
         ));
+
         assert!(matches!(
             apply(app.handle()).await,
             Err(ActionError::NotReady)

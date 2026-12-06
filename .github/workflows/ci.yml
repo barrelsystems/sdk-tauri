@@ -55,7 +55,7 @@ jobs:
         run: cargo build
 
       - name: Build example app
-        working-directory: examples/basic-tauri-app/src-tauri
+        working-directory: examples/tauri-app/src-tauri
         run: cargo build
 
   conformance:

@@ -5,6 +5,7 @@ use tauri_plugin_updater::Error as UpdaterError;
 /// canonical taxonomy, per the V1 spec's Tauri mapping table.
 pub fn map_updater_error(error: &UpdaterError) -> (UpdateFailureMode, Phase, &'static str) {
     use UpdateFailureMode::*;
+
     match error {
         UpdaterError::EmptyEndpoints => (ManifestUnreachable, Phase::Check, "EmptyEndpoints"),
         // Every real construction site is installer-launch, package-manager
@@ -100,6 +101,7 @@ mod tests {
     #[test]
     fn maps_a_real_differential_patch_incompatibility() {
         let (mode, phase, _) = map_updater_error(&UpdaterError::InvalidUpdaterFormat);
+
         assert_eq!(mode, ExtractionFailed);
         assert_eq!(phase, Phase::Extract);
     }
@@ -107,6 +109,7 @@ mod tests {
     #[test]
     fn a_transport_error_classifies_as_download_regardless_of_when_it_occurs() {
         let (mode, phase, _) = map_updater_error(&UpdaterError::Network("x".to_string()));
+
         assert_eq!(mode, DownloadTransportFailed);
         assert_eq!(phase, Phase::Download);
     }
@@ -114,6 +117,7 @@ mod tests {
     #[test]
     fn an_io_error_classifies_as_install_write_failed_not_download() {
         let (mode, phase, _) = map_updater_error(&UpdaterError::Io(std::io::Error::other("x")));
+
         assert_eq!(mode, InstallWriteFailed);
         assert_eq!(phase, Phase::Install);
     }
@@ -121,6 +125,7 @@ mod tests {
     #[test]
     fn a_missing_signed_version_classifies_as_a_version_mismatch_not_plain_invalid() {
         let (mode, phase, _) = map_updater_error(&UpdaterError::MissingSignedVersion);
+
         assert_eq!(mode, SignatureVersionMismatch);
         assert_eq!(phase, Phase::Verify);
     }
@@ -130,6 +135,7 @@ mod tests {
         let (mode, phase, error_code) = map_updater_error(&UpdaterError::Tauri(
             tauri::Error::AssetNotFound(String::new()),
         ));
+
         assert_eq!(mode, Unknown);
         assert_eq!(phase, Phase::Unknown);
         assert_eq!(error_code, "Tauri");
@@ -138,16 +144,19 @@ mod tests {
     #[test]
     fn error_code_is_always_the_real_variant_name_never_a_message_string() {
         let (_, _, error_code) = map_updater_error(&UpdaterError::UnsupportedOs);
+
         assert_eq!(error_code, "UnsupportedOs");
     }
 
     #[test]
     fn unsupported_platform_classifies_as_config_not_check() {
         let (mode, phase, _) = map_updater_error(&UpdaterError::UnsupportedArch);
+
         assert_eq!(mode, PlatformUnsupported);
         assert_eq!(phase, Phase::Config);
 
         let (mode, phase, _) = map_updater_error(&UpdaterError::UnsupportedOs);
+
         assert_eq!(mode, PlatformUnsupported);
         assert_eq!(phase, Phase::Config);
     }
@@ -155,6 +164,7 @@ mod tests {
     #[test]
     fn a_failed_extract_path_classifies_as_config_invalid_not_extraction_failed() {
         let (mode, phase, _) = map_updater_error(&UpdaterError::FailedToDetermineExtractPath);
+
         assert_eq!(mode, ConfigInvalid);
         assert_eq!(phase, Phase::Config);
     }
@@ -162,15 +172,18 @@ mod tests {
     #[test]
     fn a_missing_manifest_target_classifies_as_download_not_check_or_extract() {
         let (mode, phase, _) = map_updater_error(&UpdaterError::TargetNotFound("x".to_string()));
+
         assert_eq!(mode, TargetNotFoundInManifest);
         assert_eq!(phase, Phase::Download);
 
         let (mode, phase, _) =
             map_updater_error(&UpdaterError::TargetsNotFound(vec!["x".to_string()]));
+
         assert_eq!(mode, TargetNotFoundInManifest);
         assert_eq!(phase, Phase::Download);
 
         let (mode, phase, _) = map_updater_error(&UpdaterError::BinaryNotFoundInArchive);
+
         assert_eq!(mode, TargetNotFoundInManifest);
         assert_eq!(phase, Phase::Download);
     }
@@ -178,10 +191,12 @@ mod tests {
     #[test]
     fn a_temp_storage_constraint_classifies_as_extract_not_download() {
         let (mode, phase, _) = map_updater_error(&UpdaterError::TempDirNotOnSameMountPoint);
+
         assert_eq!(mode, TempStorageConstraint);
         assert_eq!(phase, Phase::Extract);
 
         let (mode, phase, _) = map_updater_error(&UpdaterError::TempDirNotFound);
+
         assert_eq!(mode, TempStorageConstraint);
         assert_eq!(phase, Phase::Extract);
     }
@@ -418,7 +433,9 @@ mod tests {
                 "Tauri",
             ),
         ];
+
         let expected_count = if cfg!(target_os = "windows") { 33 } else { 32 };
+
         assert_eq!(cases.len(), expected_count);
         let mut identifiers = std::collections::HashSet::new();
 

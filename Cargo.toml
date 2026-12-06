@@ -5,17 +5,15 @@ edition = "2021"
 description = "Barrel's release-intelligence SDK for Tauri apps."
 license = "Apache-2.0"
 repository = "https://github.com/barrelsystems/sdk-tauri"
-# The test service is never shipped (see the `test-service` feature below) --
-# excluded here too, so its source isn't dead weight in every consumer's
-# downloaded tarball.
-exclude = ["test-service/"]
+# Contributor tooling and example assets are not part of the library download.
+exclude = ["test-service/", "examples/", ".github/", "AGENTS.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md"]
 
 [lib]
 name = "tauri_plugin_barrel_kit"
 path = "src/lib.rs"
 
 [dependencies]
-tauri = { version = "2" }
+tauri = { version = "2.13" }
 tauri-plugin-updater = { version = "2" }
 tauri-plugin-store = { version = "2" }
 serde = { version = "1", features = ["derive"] }
@@ -23,9 +21,7 @@ serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
 # Update-eligibility-signature verification -- Rust's std has no Ed25519 of its own.
-ed25519-dalek = { version = "2", features = ["pkcs8"] }
-# Parses the embedded/rotated PEM keys ed25519-dalek's own API doesn't decode.
-pkcs8 = { version = "0.10", features = ["pem", "alloc"] }
+ed25519-dalek = { version = "3", features = ["pem"] }
 # Decodes the base64-encoded signature fields the wire protocol carries.
 base64 = "0.22"
 # Generates the random installation ID; std has no UUID generator.
@@ -43,7 +39,7 @@ tempfile = "3"
 # Unlocks `tauri::test` (mock app/runtime) for plain `cargo test`, without
 # needing the `test-service` feature. Dev-dependency features never leak
 # into a real consumer's build.
-tauri = { version = "2", features = ["test"] }
+tauri = { version = "2.13", features = ["test"] }
 # Already in the dependency graph transitively via tauri-plugin-updater --
 # pulled in directly here only so error_map.rs's drift test can construct
 # real `tauri_plugin_updater::Error` variants. Dev-only, never shipped.

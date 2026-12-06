@@ -20,6 +20,7 @@ pub(crate) async fn post_protocol_request(
     log: &(impl Fn(&str) + ?Sized),
 ) -> Option<CheckInResponse> {
     let operation = params.operation;
+
     let result = client
         .post(format!("{}{}", params.base_url, params.path))
         .bearer_auth(params.project_token)
@@ -39,9 +40,11 @@ pub(crate) async fn post_protocol_request(
     if !response.status().is_success() {
         let status = response.status();
         let text = response.text().await.unwrap_or_default();
+
         log(&format!(
             "{operation}: received a non-2xx response ({status}): {text}"
         ));
+
         return None;
     }
 
@@ -51,6 +54,7 @@ pub(crate) async fn post_protocol_request(
             log(&format!(
                 "{operation}: failed to parse the response ({error})"
             ));
+
             return None;
         }
     };
@@ -60,6 +64,7 @@ pub(crate) async fn post_protocol_request(
             "{operation}: rejected unrecognized protocolVersion {}",
             parsed.protocol_version
         ));
+
         return None;
     }
 
@@ -78,6 +83,7 @@ mod tests {
     async fn serve_once(raw_response: &'static str) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
+
         tokio::spawn(async move {
             if let Ok((mut stream, _)) = listener.accept().await {
                 let mut buf = [0u8; 4096];
@@ -85,11 +91,13 @@ mod tests {
                 let _ = stream.write_all(raw_response.as_bytes()).await;
             }
         });
+
         format!("http://{addr}")
     }
 
     fn http_ok(json_body: &serde_json::Value) -> String {
         let body = json_body.to_string();
+
         format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
@@ -126,6 +134,7 @@ mod tests {
     async fn fails_open_on_a_non_2xx_response() {
         let raw =
             "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+
         let base_url = serve_once(raw).await;
 
         let result = post_protocol_request(
@@ -174,6 +183,7 @@ mod tests {
         // address, guaranteeing a connection-refused transport failure.
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
+
         drop(listener);
 
         let result = post_protocol_request(

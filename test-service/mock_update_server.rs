@@ -31,6 +31,7 @@ impl MockUpdateServer {
     pub async fn start(signing_key: Arc<minisign::SecretKey>) -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
+
         let state = Arc::new(Mutex::new(ServerState {
             available: false,
             signing_key,
@@ -64,17 +65,20 @@ impl MockUpdateServer {
 async fn handle_update(State(state): State<Arc<Mutex<ServerState>>>) -> Response {
     let (available, signing_key, binary_url) = {
         let state = state.lock().unwrap();
+
         (
             state.available,
             state.signing_key.clone(),
             state.binary_url.clone(),
         )
     };
+
     if !available {
         return StatusCode::NO_CONTENT.into_response();
     }
 
     let trusted_comment = "timestamp:0\tfile:update.bin\tversion:2.0.0";
+
     let signature = minisign::sign(
         None,
         &signing_key,
@@ -83,6 +87,7 @@ async fn handle_update(State(state): State<Arc<Mutex<ServerState>>>) -> Response
         None,
     )
     .expect("fixed fixture signing succeeds");
+
     axum::Json(serde_json::json!({
         "version": "2.0.0", "pub_date": "2026-01-01T00:00:00Z", "url": binary_url,
         "signature": BASE64.encode(signature.into_string()),
@@ -92,17 +97,21 @@ async fn handle_update(State(state): State<Arc<Mutex<ServerState>>>) -> Response
 
 async fn handle_binary(State(state): State<Arc<Mutex<ServerState>>>) -> Response {
     let _ = state;
+
     // Separate chunks expose genuine intermediate progress to the observer.
     let chunks = [
         b"fake-".as_slice(),
         b"update-".as_slice(),
         b"bytes".as_slice(),
     ];
+
     let total_len: usize = chunks.iter().map(|chunk| chunk.len()).sum();
+
     let body = Body::from_stream(stream::iter(chunks).then(|chunk| async move {
         tokio::time::sleep(Duration::from_millis(150)).await;
         Ok::<_, std::io::Error>(Bytes::from_static(chunk))
     }));
+
     // A streamed body has no Content-Length by default -- without
     // one, the client can't report download progress at all.
     (

@@ -83,6 +83,7 @@ impl BufferedFact {
                 ..
             } => return format!("targetVersion:{channel:?}:{target_version:?}"),
         };
+
         format!(
             "{context}:{}",
             match self {
@@ -153,6 +154,7 @@ impl BufferedFact {
     fn with_merge(mut self, existing: &BufferedFact) -> Self {
         let first_observed_at = existing.first_observed_at().to_string();
         let occurrence_count = existing.occurrence_count() + 1;
+
         match &mut self {
             BufferedFact::LifecycleState {
                 first_observed_at: f,
@@ -173,6 +175,7 @@ impl BufferedFact {
                 *o = occurrence_count;
             }
         }
+
         self
     }
 }
@@ -211,9 +214,11 @@ impl<R: Runtime> BufferedFactsStore<R> {
         let Some(value) = self.disk.read(path, "facts").await else {
             return;
         };
+
         let Ok(facts) = serde_json::from_value::<Vec<BufferedFact>>(value) else {
             return;
         };
+
         *self
             .buffer
             .lock()
@@ -236,6 +241,7 @@ impl<R: Runtime> BufferedFactsStore<R> {
             .buffer
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+
         buffer.retain(|fact| !sent.contains(fact));
         self.persist_locked(&buffer);
     }
@@ -264,6 +270,7 @@ impl<R: Runtime> BufferedFactsStore<R> {
             .target
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+
         if target.as_deref() == Some(version) {
             return;
         }
@@ -271,6 +278,7 @@ impl<R: Runtime> BufferedFactsStore<R> {
         *target = Some(version.to_string());
         drop(target);
         let now = now_iso8601();
+
         self.upsert(BufferedFact::TargetVersion {
             observation_id: uuid::Uuid::new_v4(),
             target_version: version.to_string(),
@@ -298,18 +306,22 @@ impl<R: Runtime> BufferedFactsStore<R> {
             state,
             UpdateState::Idle | UpdateState::Failed { .. } | UpdateState::UpdateCancelled
         );
+
         let now = now_iso8601();
+
         let target_version = self
             .target
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone();
+
         let channel = target_version.as_ref().map(|_| {
             self.channel
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .clone()
         });
+
         self.upsert(BufferedFact::LifecycleState {
             observation_id: uuid::Uuid::new_v4(),
             target_version,
@@ -334,12 +346,14 @@ impl<R: Runtime> BufferedFactsStore<R> {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone();
+
         let channel = target_version.as_ref().map(|_| {
             self.channel
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .clone()
         });
+
         self.append_update_error(failure, target_version, channel);
     }
 
@@ -359,6 +373,7 @@ impl<R: Runtime> BufferedFactsStore<R> {
         channel: Option<String>,
     ) {
         let now = now_iso8601();
+
         self.upsert(BufferedFact::UpdateError {
             observation_id: uuid::Uuid::new_v4(),
             target_version,
@@ -377,6 +392,7 @@ impl<R: Runtime> BufferedFactsStore<R> {
         // Synchronous and self-contained -- dropped well before any disk
         // I/O this store does elsewhere.
         let buffer = self.buffer.lock().ok()?;
+
         buffer
             .iter()
             .filter_map(|fact| match fact {
@@ -398,6 +414,7 @@ impl<R: Runtime> BufferedFactsStore<R> {
             .buffer
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+
         let discriminant = candidate.discriminant();
 
         if let Some(existing) = buffer
@@ -406,6 +423,7 @@ impl<R: Runtime> BufferedFactsStore<R> {
         {
             let merged = candidate.with_merge(existing);
             let existing_index = buffer.len() - 1;
+
             buffer[existing_index] = merged;
             self.persist_locked(&buffer);
             return;
@@ -415,11 +433,13 @@ impl<R: Runtime> BufferedFactsStore<R> {
             let Some(eviction_index) = find_eviction_candidate_index(&buffer) else {
                 return;
             };
+
             // A full buffer of terminal facts is never displaced by an
             // incoming intermediate one -- the incoming fact is dropped.
             if buffer[eviction_index].priority() > candidate.priority() {
                 return;
             }
+
             buffer.remove(eviction_index);
         }
 
@@ -429,9 +449,11 @@ impl<R: Runtime> BufferedFactsStore<R> {
 
     fn persist_locked(&self, buffer: &[BufferedFact]) {
         let Some(path) = self.path.get() else { return };
+
         let Ok(value) = serde_json::to_value(buffer) else {
             return;
         };
+
         self.writer.persist(path, "facts", value);
     }
 
@@ -447,6 +469,7 @@ impl<R: Runtime> BufferedFactsStore<R> {
             .buffer
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+
         self.persist_locked(&buffer);
         self.writer.flush_sync();
     }
@@ -475,9 +498,11 @@ mod tests {
     async fn restart_error_retains_expected_version_without_inventing_channel() {
         let app = mock_app();
         let facts = BufferedFactsStore::new(app.handle().clone());
+
         facts
             .record_expected_version_error(update_error("mismatch"), "2.0.0".into())
             .await;
+
         let snapshot = facts.snapshot().await;
         let wire = crate::updates::protocol::wire_types::WireBufferedFact::from(&snapshot[0]);
         let value = serde_json::to_value(wire).unwrap();
@@ -490,6 +515,7 @@ mod tests {
     async fn target_context_survives_disk_encoding_and_distinguishes_errors() {
         let app = mock_app();
         let facts = BufferedFactsStore::new(app.handle().clone());
+
         facts.set_channel("beta");
         facts.record_target_version("2.0.0");
         facts.record_target_version("2.0.0");
@@ -497,11 +523,15 @@ mod tests {
         facts.record_target_version("2.0.1");
         facts.record_update_error(update_error("x")).await;
         let snapshot = facts.snapshot().await;
+
         assert_eq!(snapshot.len(), 4);
+
         let decoded: Vec<BufferedFact> =
             serde_json::from_value(serde_json::to_value(&snapshot).unwrap()).unwrap();
+
         let wire = crate::updates::protocol::wire_types::WireBufferedFact::from(&decoded[0]);
         let value = serde_json::to_value(wire).unwrap();
+
         assert_eq!(value["kind"], "targetVersion");
         assert_eq!(value["targetVersion"], "2.0.0");
         assert_eq!(value["channel"], "beta");
@@ -534,17 +564,22 @@ mod tests {
         let store = BufferedFactsStore::new(app.handle().clone());
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("facts.json");
+
         store.configure(&path).await;
         store.record_update_error(update_error("persisted")).await;
         store.wait_for_pending_writes().await;
+
         let disk: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+
         assert!(disk["facts"][0]["failure"].get("title").is_none());
         store.wait_for_pending_writes().await;
         let second_app = mock_app();
         let second = BufferedFactsStore::new(second_app.handle().clone());
+
         second.configure(&path).await;
         let failure = second.latest_update_error().unwrap();
+
         assert_eq!(failure.error_code, "persisted");
         assert_eq!(failure.title, "An unclassified update failure occurred.");
     }
@@ -554,12 +589,14 @@ mod tests {
         let app = mock_app();
         let store = BufferedFactsStore::new(app.handle().clone());
         let path = NamedTempFile::new().unwrap().path().to_path_buf();
+
         store.configure(&path).await;
 
         store.record_lifecycle_state(UpdateState::Idle).await;
         store.record_lifecycle_state(UpdateState::Idle).await;
 
         let snapshot = store.snapshot().await;
+
         assert_eq!(snapshot.len(), 1);
         assert_eq!(snapshot[0].occurrence_count(), 2);
     }
@@ -569,16 +606,20 @@ mod tests {
         let app = mock_app();
         let store = BufferedFactsStore::new(app.handle().clone());
         let path = NamedTempFile::new().unwrap().path().to_path_buf();
+
         store.configure(&path).await;
 
         store.record_lifecycle_state(UpdateState::Checking).await;
         let sent = store.snapshot().await;
+
         store.record_lifecycle_state(failed_state()).await; // recorded mid-flight
 
         store.clear(&sent).await;
 
         let remaining = store.snapshot().await;
+
         assert_eq!(remaining.len(), 1);
+
         assert!(matches!(
             remaining[0],
             BufferedFact::LifecycleState {
@@ -604,11 +645,14 @@ mod tests {
     async fn acknowledgment_preserves_an_unsent_equal_valued_observation() {
         let app = mock_app();
         let store = BufferedFactsStore::new(app.handle().clone());
+
         store.upsert(fixed_fact(UpdateState::Checking));
         let sent = store.snapshot().await;
+
         store.upsert(fixed_fact(UpdateState::Downloaded));
         store.upsert(fixed_fact(UpdateState::Checking));
         let before = store.snapshot().await;
+
         assert_eq!(
             serde_json::to_value(&before[0]).unwrap(),
             serde_json::to_value(&before[2]).unwrap()
@@ -616,6 +660,7 @@ mod tests {
 
         store.clear(&sent).await;
         let remaining = store.snapshot().await;
+
         assert_eq!(remaining, before[1..]);
 
         store.clear(&sent).await;
@@ -626,13 +671,16 @@ mod tests {
     async fn acknowledgment_cannot_clear_an_equal_replacement_after_eviction() {
         let app = mock_app();
         let store = BufferedFactsStore::new(app.handle().clone());
+
         store.upsert(fixed_fact(UpdateState::Checking));
         let sent = store.snapshot().await;
+
         for progress in 0..32 {
             store.upsert(fixed_fact(UpdateState::Downloading {
                 progress: Some(progress),
             }));
         }
+
         store.upsert(fixed_fact(UpdateState::Checking));
         let before = store.snapshot().await;
 
@@ -645,6 +693,7 @@ mod tests {
         let app = mock_app();
         let store = BufferedFactsStore::new(app.handle().clone());
         let path = NamedTempFile::new().unwrap().path().to_path_buf();
+
         store.configure(&path).await;
 
         for i in 0..32 {
@@ -664,12 +713,14 @@ mod tests {
         let app = mock_app();
         let store = BufferedFactsStore::new(app.handle().clone());
         let path = NamedTempFile::new().unwrap().path().to_path_buf();
+
         store.configure(&path).await;
 
         store.record_update_error(update_error("first")).await;
         store.record_update_error(update_error("second")).await;
 
         let latest = store.latest_update_error().expect("a fact was buffered");
+
         assert_eq!(latest.error_code, "second");
     }
 
@@ -677,6 +728,7 @@ mod tests {
     async fn latest_update_error_is_none_when_nothing_is_buffered() {
         let app = mock_app();
         let store = BufferedFactsStore::new(app.handle().clone());
+
         assert!(store.latest_update_error().is_none());
     }
 
@@ -685,6 +737,7 @@ mod tests {
         let app = mock_app();
         let first = BufferedFactsStore::new(app.handle().clone());
         let path = NamedTempFile::new().unwrap().path().to_path_buf();
+
         first.configure(&path).await;
         first.record_update_error(update_error("first")).await;
 
@@ -694,9 +747,11 @@ mod tests {
         // so this can only pass by genuinely reading `path` back.
         let second_app = mock_app();
         let second = BufferedFactsStore::new(second_app.handle().clone());
+
         second.configure(&path).await;
 
         let snapshot = second.snapshot().await;
+
         assert_eq!(snapshot.len(), 1);
         assert_eq!(second.latest_update_error().unwrap().error_code, "first");
     }
@@ -732,6 +787,7 @@ mod persisted_failure {
         deserializer: D,
     ) -> Result<UpdateFailure, D::Error> {
         let stored = StoredFailure::deserialize(deserializer)?;
+
         Ok(crate::updates::error_taxonomy::build_failure_state(
             &stored.platform,
             stored.failure_mode,

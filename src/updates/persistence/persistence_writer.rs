@@ -40,6 +40,7 @@ impl<R: Runtime> PersistenceWriter<R> {
                 let Some(job) = updates.borrow_and_update().clone() else {
                     continue;
                 };
+
                 let revision = job.revision;
                 let disk = worker_disk.clone();
                 let io = worker_io.clone();
@@ -47,6 +48,7 @@ impl<R: Runtime> PersistenceWriter<R> {
 
                 let _ = tauri::async_runtime::spawn_blocking(move || {
                     let _guard = io.lock().unwrap_or_else(|error| error.into_inner());
+
                     if exiting.load(Ordering::Acquire) {
                         return;
                     }
@@ -80,6 +82,7 @@ impl<R: Runtime> PersistenceWriter<R> {
             let revision = pending
                 .as_ref()
                 .map_or(1, |job| job.revision.saturating_add(1));
+
             *pending = Some(PendingWrite {
                 revision,
                 path: path.to_path_buf(),
@@ -99,11 +102,13 @@ impl<R: Runtime> PersistenceWriter<R> {
     pub fn flush_sync(&self) {
         self.exiting.store(true, Ordering::Release);
         let _guard = self.io.lock().unwrap_or_else(|error| error.into_inner());
+
         let Some(job) = self.pending.borrow().clone() else {
             return;
         };
 
         self.disk.write_sync(&job.path, &job.key, job.value);
+
         self.completed
             .send_modify(|done| *done = (*done).max(job.revision));
     }

@@ -4,3 +4,4 @@
 /examples/*/src-tauri/gen
 /gen
 .DS_Store
+.conformance-history.json

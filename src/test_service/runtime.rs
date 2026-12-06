@@ -29,10 +29,12 @@ pub struct UpdaterActivity {
 /// Installs isolated storage and an already-trusted verification key.
 pub fn configure(directory: PathBuf, key: &str) -> std::io::Result<()> {
     std::fs::create_dir_all(&directory)?;
+
     std::fs::write(
         directory.join("barrel-trusted-key.json"),
         serde_json::json!({ "publicKeyPem": key }).to_string(),
     )?;
+
     DIRECTORY.set(directory).expect("one SDK per worker");
     Ok(())
 }
@@ -40,16 +42,20 @@ pub fn configure(directory: PathBuf, key: &str) -> std::io::Result<()> {
 pub(crate) fn directory() -> Option<PathBuf> {
     DIRECTORY.get().cloned()
 }
+
 pub(crate) fn record_check() {
     ACTIVITY.lock().unwrap().checks += 1;
 }
+
 pub(crate) fn record_download() {
     ACTIVITY.lock().unwrap().downloads += 1;
 }
+
 pub(crate) fn intercept_install() -> bool {
     if DIRECTORY.get().is_none() {
         return false;
     }
+
     ACTIVITY.lock().unwrap().applies += 1;
     true
 }
@@ -69,11 +75,14 @@ pub async fn check_now<R: Runtime>(app: &AppHandle<R>) {
 /// Establishes a vendor fixture before the action under test.
 pub async fn prepare_action<R: Runtime>(app: &AppHandle<R>, stage: Stage) {
     let shared = crate::shared_for(app).expect("SDK initialized");
+
     shared.adapter.reset_fixture();
     shared.adapter.check_for_updates(app, &shared.facts).await;
+
     if matches!(stage, Stage::PreApply) {
         shared.adapter.download_update(&shared.facts).await;
     }
+
     assert!(matches!(
         shared.adapter.state(),
         UpdateState::Available { .. } | UpdateState::Downloaded
@@ -83,6 +92,7 @@ pub async fn prepare_action<R: Runtime>(app: &AppHandle<R>, stage: Stage) {
 /// Awaits the same action implementation invoked by the public entry points.
 pub async fn run_action<R: Runtime>(app: &AppHandle<R>, stage: Stage) {
     let shared = crate::shared_for(app).expect("SDK initialized");
+
     match stage {
         Stage::PreDownload => {
             let _ = crate::updates::perform_download(shared).await;
@@ -108,11 +118,13 @@ pub fn jitter_fraction(installation_id: &str) -> f64 {
 /// Establishes a prior classified failure through the production adapter.
 pub async fn prepare_updater_failure<R: Runtime>(app: &AppHandle<R>) {
     let shared = crate::shared_for(app).expect("SDK initialized");
+
     let (failure, state) = crate::updates::error_taxonomy::build_failure_state(
         "tauri-updater",
         crate::updates::models::failure::UpdateFailureMode::Unknown,
         crate::updates::models::failure::Phase::Download,
         "fixture updater failure",
     );
+
     shared.adapter.fail(state, failure);
 }
