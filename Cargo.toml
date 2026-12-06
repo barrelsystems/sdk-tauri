@@ -1,12 +1,16 @@
 [package]
 name = "tauri-plugin-barrel-kit"
-version = "0.0.1"
+version = "0.1.0-beta.1"
 edition = "2021"
 description = "Barrel's release-intelligence SDK for Tauri apps."
 license = "Apache-2.0"
 repository = "https://github.com/barrelsystems/sdk-tauri"
-# Contributor tooling and example assets are not part of the library download.
-exclude = ["test-service/", "examples/", ".github/", "AGENTS.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md"]
+homepage = "https://barrel.codes"
+readme = "README.md"
+keywords = ["barrel", "tauri", "desktop", "updater"]
+categories = ["development-tools"]
+# Ship library sources and their required build resources only.
+include = ["/src/**", "/build.rs", "/tests/windows-app-manifest.xml", "/README.md", "/LICENSE", "/THIRD_PARTY_LICENSES.md", "/CHANGELOG.md"]
 
 [lib]
 name = "tauri_plugin_barrel_kit"

@@ -39,6 +39,7 @@ impl<R: Runtime> TrustedKeyStore<R> {
             .read(path, "publicKeyPem")
             .await
             .and_then(|value| value.as_str().map(str::to_string))
+            .filter(|pem| VerifyingKey::from_public_key_pem(pem).is_ok())
             .unwrap_or_else(|| built_in_key_pem.to_string());
 
         *cached = Some(key.clone());
@@ -142,6 +143,33 @@ mod tests {
             next_public_key_pem,
             next_public_key_signature,
         }
+    }
+
+    #[test]
+    fn rejects_a_signed_rotation_to_another_key_algorithm() {
+        let (signing, current) = keypair_from_seed(1);
+        let (_, next) = keypair_from_seed(2);
+        let next = next.replace("MCowBQYDK2Vw", "MCowBQYDK2Vu");
+        let signature = STANDARD.encode(signing.sign(next.as_bytes()).to_bytes());
+
+        assert!(verify_rotation(&current, &next, &signature).is_none());
+    }
+
+    #[tokio::test]
+    async fn ignores_a_cached_key_with_an_unsupported_algorithm() {
+        let file = NamedTempFile::new().unwrap();
+        let (_, current) = keypair_from_seed(1);
+        let (_, cached) = keypair_from_seed(2);
+        let cached = cached.replace("MCowBQYDK2Vw", "MCowBQYDK2Vu");
+        std::fs::write(
+            file.path(),
+            serde_json::to_vec(&serde_json::json!({ "publicKeyPem": cached })).unwrap(),
+        )
+        .unwrap();
+        let app = mock_app();
+        let store = TrustedKeyStore::new(app.handle().clone());
+
+        assert_eq!(store.get_or_create(file.path(), &current).await, current);
     }
 
     #[tokio::test]

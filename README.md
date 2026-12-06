@@ -7,11 +7,13 @@ Release reporting and update eligibility for Tauri applications on macOS, Window
 
 ## Install
 
-There is no tagged release yet. Install from source:
+Install the early-access beta:
 
 ```sh
-cargo add tauri-plugin-barrel-kit --git https://github.com/barrelsystems/sdk-tauri --branch master
+cargo add tauri-plugin-barrel-kit@0.1.0-beta.1
 ```
+
+For a source checkout, use `cargo add tauri-plugin-barrel-kit --git https://github.com/barrelsystems/sdk-tauri --branch master`.
 
 ## Quick start
 
