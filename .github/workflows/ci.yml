@@ -47,13 +47,13 @@ jobs:
         run: cargo fmt --check
 
       - name: Lint
-        run: cargo clippy --all-targets --features test-service -- -D warnings
+        run: cargo clippy --locked --all-targets --features test-service -- -D warnings
 
       - name: Test
-        run: cargo test
+        run: cargo test --locked
 
       - name: Build
-        run: cargo build
+        run: cargo build --locked
 
       - name: Verify published package
         run: |
@@ -62,7 +62,7 @@ jobs:
 
       - name: Build example app
         working-directory: examples/tauri-app/src-tauri
-        run: cargo build
+        run: cargo build --locked
 
   conformance:
     strategy:
@@ -87,7 +87,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build test-service
-        run: cargo build --features test-service --bin test-service
+        run: cargo build --locked --features test-service --bin test-service
 
       - name: Setup Node
         uses: actions/setup-node@v7
