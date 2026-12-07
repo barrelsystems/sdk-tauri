@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_call:
   pull_request:
     branches: [master]
   push:
@@ -53,6 +54,11 @@ jobs:
 
       - name: Build
         run: cargo build
+
+      - name: Verify published package
+        run: |
+          cargo package --locked
+          bash scripts/check-crate.sh
 
       - name: Build example app
         working-directory: examples/tauri-app/src-tauri
@@ -125,11 +131,27 @@ jobs:
 
   verify:
     if: always()
-    needs: [verify-platform, conformance]
+    needs: [verify-platform, conformance, release-tooling]
     runs-on: ubuntu-latest
     steps:
       - name: Require every platform and conformance run to pass
         env:
+          TOOLING_RESULT: ${{ needs.release-tooling.result }}
           PLATFORM_RESULT: ${{ needs.verify-platform.result }}
           CONFORMANCE_RESULT: ${{ needs.conformance.result }}
-        run: test "$PLATFORM_RESULT" = success && test "$CONFORMANCE_RESULT" = success
+        run: test "$TOOLING_RESULT" = success && test "$PLATFORM_RESULT" = success && test "$CONFORMANCE_RESULT" = success
+
+  release-tooling:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check release scripts
+        run: shellcheck scripts/*.sh
+      - name: Test release boundary
+        run: bash scripts/test-release.sh
+      - name: Test registry and identity boundaries
+        run: |
+          bash scripts/test-key.sh
+          bash scripts/test-crate.sh

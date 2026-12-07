@@ -60,3 +60,7 @@ before merging.
 
 Participation in this project is governed by our
 [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Releases
+
+See [RELEASING.md](RELEASING.md) for package preparation, publication setup and recovery.

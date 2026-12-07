@@ -63,6 +63,19 @@ mod tests {
     }
 
     #[test]
+    fn rejects_a_key_with_another_algorithm_identifier() {
+        let (signing, pem) = keypair();
+        let response = response_signed_by(
+            &signing,
+            r#"{"type":"held","issuedAt":"x","environment":"test"}"#,
+        );
+        let mislabeled = pem.replace("MCowBQYDK2Vw", "MCowBQYDK2Vu");
+
+        assert_ne!(mislabeled, pem);
+        assert!(verify_and_parse_update_eligibility(&response, &mislabeled).is_none());
+    }
+
+    #[test]
     fn a_validly_signed_unrestricted_eligibility_parses() {
         let (signing_key, pem) = keypair();
 
