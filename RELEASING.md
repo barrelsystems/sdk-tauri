@@ -34,7 +34,9 @@ must not be overwritten because a later destination failed.
 
 ## crates.io
 
-The crate is `tauri-plugin-barrel-kit`. Run `cargo package --locked` from a clean
+The crate is `tauri-plugin-barrel-kit`. Track the root `Cargo.lock` so local builds
+and CI use the same dependency resolution; consumers still resolve dependencies
+from `Cargo.toml`. Run `cargo package --locked` from a clean
 release checkout; inspect `cargo package --list` for contributor-only files.
 The workflow verifies the registry checksum against the approved crate.
 
