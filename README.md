@@ -11,15 +11,11 @@ with you. Requires Tauri 2.
 
 ## Install
 
-Install the published beta:
+Install the early-access SDK:
 
 ```sh
-cargo add tauri-plugin-barrel-kit@0.1.0-beta.1
+cargo add tauri-plugin-barrel-kit
 ```
-
-The example below follows current source; the published beta predates the
-observation-only integration. The integration guide identifies the source
-installation to use after these changes merge, before the next SDK release.
 
 ## Connect your app
 
@@ -51,7 +47,7 @@ Native Windows and Linux compatibility verification remains in progress.
 - [Register a release after your pipeline uploads it](https://barrel.codes/docs/release-intelligence/first-release/)
 - [Investigate installations and update history](https://barrel.codes/docs/release-intelligence/fleet/)
 - [Application example](examples/README.md)
-- [Crate reference](https://docs.rs/tauri-plugin-barrel-kit/0.1.0-beta.1/tauri_plugin_barrel_kit/)
+- [Crate reference](https://docs.rs/tauri-plugin-barrel-kit/latest/tauri_plugin_barrel_kit/)
 
 ## Contribute and get help
 
