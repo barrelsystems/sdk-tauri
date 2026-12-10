@@ -26,8 +26,6 @@ pub struct CreateAdapterRequest {
     pub channel: Option<String>,
     #[serde(rename = "checkInBaseUrl")]
     pub check_in_base_url: String,
-    #[serde(rename = "publicKeyPem")]
-    pub public_key_pem: String,
 }
 
 #[derive(Serialize)]
@@ -82,8 +80,6 @@ pub enum AdapterCommand {
     CheckNow,
     #[serde(rename = "getUpdateState")]
     GetUpdateState,
-    #[serde(rename = "getUpdateEligibility")]
-    GetUpdateEligibility,
     #[serde(rename = "prepareUpdaterFailure")]
     PrepareUpdaterFailure,
     #[serde(rename = "getLastUpdateError")]

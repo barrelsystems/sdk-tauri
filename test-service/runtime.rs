@@ -11,7 +11,7 @@ use base64::Engine;
 use serde::Deserialize;
 use tauri::test::mock_builder;
 use tauri_plugin_barrel_kit::test_service;
-use tauri_plugin_barrel_kit::updates::protocol::pre_action_check::Stage;
+use tauri_plugin_barrel_kit::test_service::action::Stage;
 use tauri_plugin_barrel_kit::updates::{self, Failure, State};
 use tauri_plugin_barrel_kit::{BarrelKitExt, InitConfig};
 
@@ -32,8 +32,6 @@ struct WorkerConfig {
     directory: std::path::PathBuf,
     #[serde(rename = "checkInBaseUrl")]
     check_in_base_url: String,
-    #[serde(rename = "publicKeyPem")]
-    public_key_pem: String,
 }
 
 #[derive(Clone)]
@@ -127,8 +125,7 @@ fn run_adapter_thread(
                 .expect("failed installation fixture");
         }
 
-        test_service::runtime::configure(config.directory, &config.public_key_pem)
-            .expect("isolated storage");
+        test_service::runtime::configure(config.directory).expect("isolated storage");
 
         let mock_server = MockUpdateServer::start(signing_key).await;
         let update_feed_url = mock_server.update_url();

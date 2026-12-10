@@ -12,8 +12,6 @@ pub struct Config {
     /// Override the native release feed.
     pub update_feed_url: Option<String>,
     /// Public key used by the native updater to verify release artifacts.
-    /// Defaults to the updater configuration; unrelated to eligibility verification.
+    /// Defaults to the native updater configuration.
     pub artifact_public_key: Option<String>,
-    /// Cached Hold lifetime in milliseconds; default 24 hours, maximum seven days.
-    pub hold_cache_max_age_ms: Option<u64>,
 }

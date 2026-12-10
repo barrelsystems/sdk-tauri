@@ -10,8 +10,6 @@ pub enum ActionError {
     NothingDownloadedYet,
     /// Another action is already running.
     AlreadyInProgress,
-    /// A fresh verified Hold denied this action.
-    Held,
     /// The download was cancelled.
     Cancelled,
     /// A native action failed, with its classification when available.

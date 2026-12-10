@@ -24,17 +24,16 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
-# Update-eligibility-signature verification -- Rust's std has no Ed25519 of its own.
-ed25519-dalek = { version = "3", features = ["pem"] }
-# Decodes the base64-encoded signature fields the wire protocol carries.
-base64 = "0.22"
 # Generates the random installation ID; std has no UUID generator.
 uuid = { version = "1", features = ["v4"] }
 # RFC 3339 formatting/parsing for timestamps -- already in the dependency
 # graph transitively, and far lighter than chrono for this alone.
 time = { version = "0.3", default-features = false, features = ["formatting", "parsing"] }
 
+base64 = { version = "0.22", optional = true }
+
 [dev-dependencies]
+base64 = "0.22"
 minisign = "0.10"
 # Match the updater's HTTP client when constructing native errors in tests.
 reqwest-for-updater-error-test = { package = "reqwest", version = "0.13", default-features = false }
@@ -61,6 +60,7 @@ zip = { version = "9", default-features = false }
 # Never shipped -- isolates the test service's own dependencies (axum,
 # minisign) from the library consumers actually build against.
 test-service = [
+    "dep:base64",
   "dep:axum",
   "dep:minisign",
   "dep:tauri-build",

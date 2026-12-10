@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Runtime};
 
+use crate::test_service::action::Stage;
 use crate::updates::models::state::UpdateState;
-use crate::updates::protocol::pre_action_check::Stage;
 
 static DIRECTORY: OnceLock<PathBuf> = OnceLock::new();
 static ACTIVITY: Mutex<UpdaterActivity> = Mutex::new(UpdaterActivity {
@@ -15,7 +15,7 @@ static ACTIVITY: Mutex<UpdaterActivity> = Mutex::new(UpdaterActivity {
     applies: 0,
 });
 
-/// Calls made to the native updater, independent of update-eligibility decisions.
+/// Calls made to the native updater, independent of reporting.
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct UpdaterActivity {
     /// Vendor feed checks.
@@ -26,14 +26,9 @@ pub struct UpdaterActivity {
     pub applies: u64,
 }
 
-/// Installs isolated storage and an already-trusted verification key.
-pub fn configure(directory: PathBuf, key: &str) -> std::io::Result<()> {
+/// Installs isolated storage for the conformance worker.
+pub fn configure(directory: PathBuf) -> std::io::Result<()> {
     std::fs::create_dir_all(&directory)?;
-
-    std::fs::write(
-        directory.join("barrel-trusted-key.json"),
-        serde_json::json!({ "publicKeyPem": key }).to_string(),
-    )?;
 
     DIRECTORY.set(directory).expect("one SDK per worker");
     Ok(())
@@ -60,7 +55,7 @@ pub(crate) fn intercept_install() -> bool {
     true
 }
 
-/// Returns observations without deriving them from an eligibility decision or update state.
+/// Returns the native adapter observations recorded during the test.
 pub fn activity() -> UpdaterActivity {
     ACTIVITY.lock().unwrap().clone()
 }

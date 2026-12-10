@@ -70,7 +70,6 @@ async fn create_adapter(
     let config_json = serde_json::json!({
         "directory": directory,
         "checkInBaseUrl": payload.check_in_base_url,
-        "publicKeyPem": payload.public_key_pem,
         "channel": payload.channel,
         "attributes": payload.attributes,
         "debug": payload.debug,

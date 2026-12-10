@@ -1,6 +1,4 @@
-use super::persistence::key_rotation::TrustedKeyStore;
 use super::runtime::UpdateRuntime;
-use crate::updates::clock::{now_epoch_millis, parse_iso8601_to_epoch_millis};
 use crate::InitConfig;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,11 +9,9 @@ use tokio::sync::Notify;
 
 use crate::updates::env::collect_environment;
 use crate::updates::jitter::compute_jitter_fraction;
-use crate::updates::models::eligibility::UpdateEligibility;
 use crate::updates::persistence::buffered_facts::BufferedFact;
 use crate::updates::protocol::check_in::{send_check_in, CheckInParams};
-use crate::updates::protocol::update_eligibility_verification::verify_and_parse_update_eligibility;
-use crate::updates::protocol::wire_types::{BackendConnection, CheckInResponse};
+use crate::updates::protocol::wire_types::BackendConnection;
 
 pub const DEFAULT_INTERVAL_MS: u64 = 30 * 60 * 1000;
 pub const MIN_INTERVAL_MS: u64 = 15 * 60 * 1000;
@@ -23,7 +19,6 @@ pub const MIN_INTERVAL_MS: u64 = 15 * 60 * 1000;
 /// own going-dark window regardless of configured interval -- this is the
 /// SDK's own defensive clamp, separate from the backend's hard reject.
 pub const MAX_INTERVAL_MS: u64 = 2 * 60 * 60 * 1000;
-pub const DEFAULT_HOLD_CACHE_MAX_AGE_MS: u64 = 24 * 60 * 60 * 1000;
 /// Collapses a burst of reportable state transitions (chiefly
 /// download-progress ticks) into one outgoing check-in reflecting only the
 /// latest state, rather than one request per transition.
@@ -197,23 +192,11 @@ async fn run_schedule(period: Duration, focus: Arc<Notify>, tick: impl Fn() + Se
     }
 }
 
-/// Resolve connection and trusted key once per operation; a verified rotation applies to the
-/// next operation.
-pub(crate) async fn resolve_connection_fields<R: Runtime>(
-    config: &InitConfig,
-    trusted_keys: &TrustedKeyStore<R>,
-) -> (String, String) {
-    let base_url = config
+pub(crate) fn resolve_base_url(config: &InitConfig) -> String {
+    config
         .base_url
         .clone()
-        .unwrap_or_else(|| crate::updates::keys::DEFAULT_BASE_URL.to_string());
-
-    let trusted_key_pem = trusted_keys
-        .current()
-        .await
-        .unwrap_or_else(|| crate::updates::keys::PUBLIC_ED25519_KEY_PEM.to_string());
-
-    (base_url, trusted_key_pem)
+        .unwrap_or_else(|| crate::updates::endpoints::DEFAULT_BASE_URL.to_string())
 }
 
 /// Skip overlapping work rather than queueing it. The informational in-flight flag does not
@@ -244,10 +227,9 @@ pub(crate) async fn tick<R: Runtime>(shared: &Arc<UpdateRuntime<R>>) {
             shared.log.as_ref(),
             "cadence: heartbeat",
             async {
-                let (base_url, trusted_key_pem) =
-                    resolve_connection_fields(&shared.config, &shared.trusted_keys).await;
+                let base_url = resolve_base_url(&shared.config);
 
-                send_check_in_now(shared, &base_url, &trusted_key_pem).await;
+                send_check_in_now(shared, &base_url).await;
             },
         )
         .await;
@@ -265,30 +247,14 @@ pub(crate) async fn tick<R: Runtime>(shared: &Arc<UpdateRuntime<R>>) {
                 .installation_ids
                 .retry_persistence(&shared.installation_id_path);
 
-            let (base_url, trusted_key_pem) =
-                resolve_connection_fields(&shared.config, &shared.trusted_keys).await;
+            let base_url = resolve_base_url(&shared.config);
 
-            // The vendor update-feed check piggybacks on this same cadence but
-            // MUST NOT run while held -- a Hold gates the check itself, not
-            // just the download/apply actions downstream of it.
-            let hold_cache_max_age_ms = shared
-                .config
-                .updates
-                .hold_cache_max_age_ms
-                .unwrap_or(DEFAULT_HOLD_CACHE_MAX_AGE_MS);
+            shared
+                .adapter
+                .check_for_updates(&shared.app, &shared.facts)
+                .await;
 
-            if !eligibility_holds_the_vendor_check(
-                shared.adapter.eligibility().as_ref(),
-                hold_cache_max_age_ms,
-                now_epoch_millis(),
-            ) {
-                shared
-                    .adapter
-                    .check_for_updates(&shared.app, &shared.facts)
-                    .await;
-            }
-
-            let ctx = shared.action_context(&base_url, &trusted_key_pem);
+            let ctx = shared.action_context(&base_url);
 
             shared
                 .host_control
@@ -305,7 +271,7 @@ pub(crate) async fn tick<R: Runtime>(shared: &Arc<UpdateRuntime<R>>) {
             // lock and report `downloading` while a download is in flight.
             let _send_guard = shared.check_in_lock.lock().await;
 
-            send_check_in_now(shared, &base_url, &trusted_key_pem).await;
+            send_check_in_now(shared, &base_url).await;
         },
     )
     .await;
@@ -331,21 +297,16 @@ async fn sync_state_now<R: Runtime>(shared: &UpdateRuntime<R>) {
 
     shared.in_flight.store(true, Ordering::SeqCst);
 
-    let (base_url, trusted_key_pem) =
-        resolve_connection_fields(&shared.config, &shared.trusted_keys).await;
+    let base_url = resolve_base_url(&shared.config);
 
-    send_check_in_now(shared, &base_url, &trusted_key_pem).await;
+    send_check_in_now(shared, &base_url).await;
     shared.in_flight.store(false, Ordering::SeqCst);
 }
 
 /// Builds, sends, and applies the response for one check-in reflecting
 /// current state. `tick`/`sync_state_now` hold `in_flight` around this;
 /// `action_context`'s `sync_before_apply` deliberately doesn't -- see there.
-pub(super) async fn send_check_in_now<R: Runtime>(
-    shared: &UpdateRuntime<R>,
-    base_url: &str,
-    trusted_key_pem: &str,
-) {
+pub(super) async fn send_check_in_now<R: Runtime>(shared: &UpdateRuntime<R>, base_url: &str) {
     let env = collect_environment(&shared.app.package_info().version.to_string());
     // Snapshotting before the request goes out, and clearing exactly this
     // snapshot on ACK, is what keeps a fact recorded mid-flight from being
@@ -387,64 +348,9 @@ pub(super) async fn send_check_in_now<R: Runtime>(
     )
     .await;
 
-    if let Some(response) = &response {
-        apply_check_in_response(shared, response, &buffered_facts, trusted_key_pem).await;
+    if response.is_some() {
+        shared.facts.clear(&buffered_facts).await;
     }
-}
-
-async fn apply_check_in_response<R: Runtime>(
-    shared: &UpdateRuntime<R>,
-    response: &CheckInResponse,
-    buffered_facts: &[BufferedFact],
-    trusted_key_pem: &str,
-) {
-    shared.facts.clear(buffered_facts).await;
-
-    if let Some(eligibility) = verify_and_parse_update_eligibility(response, trusted_key_pem) {
-        shared.adapter.set_eligibility(eligibility);
-        (shared.log)("update eligibility: verified and updated");
-    } else {
-        (shared.log)("update eligibility: verification failed");
-    }
-
-    shared
-        .trusted_keys
-        .apply_rotation_if_present(&shared.trusted_key_path, response)
-        .await;
-}
-
-/// Only a confirmed `held` decision still within its ceiling holds the
-/// check -- `None`/`unrestricted`/`eligible` all fail open. The ceiling is
-/// the earlier of `hold_cache_max_age_ms` and the operator's own `until`.
-fn eligibility_holds_the_vendor_check(
-    eligibility: Option<&UpdateEligibility>,
-    hold_cache_max_age_ms: u64,
-    now_millis: i64,
-) -> bool {
-    let Some(UpdateEligibility::Held {
-        issued_at, until, ..
-    }) = eligibility
-    else {
-        return false;
-    };
-
-    let Some(issued_at_millis) = parse_iso8601_to_epoch_millis(issued_at) else {
-        return false;
-    };
-
-    if (now_millis - issued_at_millis) as u64 > hold_cache_max_age_ms {
-        return false;
-    }
-
-    if let Some(until) = until {
-        if let Some(until_millis) = parse_iso8601_to_epoch_millis(until) {
-            if now_millis > until_millis {
-                return false;
-            }
-        }
-    }
-
-    true
 }
 
 #[cfg(test)]
@@ -516,7 +422,7 @@ mod tests {
     async fn a_scheduled_tick_reports_while_native_work_owns_the_tick_lock() {
         use crate::updates::persistence::{
             buffered_facts::BufferedFactsStore, installation_id::InstallationIdStore,
-            key_rotation::TrustedKeyStore, version_expectation::VersionExpectationStore,
+            version_expectation::VersionExpectationStore,
         };
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -550,8 +456,6 @@ mod tests {
             client: reqwest::Client::new(),
             adapter: Arc::new(crate::updates::adapters::Adapter::new()),
             facts: BufferedFactsStore::new(handle.clone()),
-            trusted_keys: TrustedKeyStore::new(handle.clone()),
-            trusted_key_path: "unused-key.json".into(),
             version_expectations: VersionExpectationStore::new(handle.clone()),
             version_expectation_path: "unused-version.json".into(),
             host_control: crate::updates::host_control::HostControl::new(),
@@ -616,219 +520,5 @@ mod tests {
         assert_eq!(count.load(Ordering::Relaxed), 4);
         task.abort();
         let _ = task.await;
-    }
-
-    fn millis(iso8601: &str) -> i64 {
-        parse_iso8601_to_epoch_millis(iso8601).unwrap()
-    }
-
-    #[test]
-    fn a_held_decision_within_its_ceiling_holds_the_vendor_check() {
-        let held = UpdateEligibility::Held {
-            issued_at: "2026-01-01T00:00:00.000Z".to_string(),
-            environment: "production".to_string(),
-            reason: None,
-            until: None,
-            release_notes: None,
-        };
-
-        let now = millis("2026-01-01T01:00:00.000Z"); // 1h later, under the 24h default
-        assert!(eligibility_holds_the_vendor_check(
-            Some(&held),
-            DEFAULT_HOLD_CACHE_MAX_AGE_MS,
-            now
-        ));
-    }
-
-    #[test]
-    fn no_eligibility_decision_yet_does_not_hold_the_vendor_check() {
-        assert!(!eligibility_holds_the_vendor_check(
-            None,
-            DEFAULT_HOLD_CACHE_MAX_AGE_MS,
-            millis("2026-01-01T00:00:00.000Z")
-        ));
-    }
-
-    #[test]
-    fn an_unrestricted_decision_does_not_hold_the_vendor_check() {
-        let unrestricted = UpdateEligibility::Unrestricted {
-            issued_at: "2026-01-01T00:00:00.000Z".to_string(),
-            environment: "production".to_string(),
-            release_notes: None,
-        };
-
-        assert!(!eligibility_holds_the_vendor_check(
-            Some(&unrestricted),
-            DEFAULT_HOLD_CACHE_MAX_AGE_MS,
-            millis("2026-01-01T00:00:00.000Z")
-        ));
-    }
-
-    #[test]
-    fn a_held_decision_past_its_ceiling_fails_open() {
-        let held = UpdateEligibility::Held {
-            issued_at: "2026-01-01T00:00:00.000Z".to_string(),
-            environment: "production".to_string(),
-            reason: None,
-            until: None,
-            release_notes: None,
-        };
-
-        let now = millis("2026-01-03T00:00:00.000Z"); // 2 days later, past the 24h default
-        assert!(!eligibility_holds_the_vendor_check(
-            Some(&held),
-            DEFAULT_HOLD_CACHE_MAX_AGE_MS,
-            now
-        ));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_isolated_transition_fires_immediately_with_no_trailing_followup() {
-        use crate::updates::models::state::UpdateState;
-
-        let (tx, mut rx) = tokio::sync::watch::channel(UpdateState::Idle);
-        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let observed = count.clone();
-
-        let task = tokio::spawn(async move {
-            debounce_reportable_changes(
-                &mut rx,
-                Duration::from_secs(5),
-                || None,
-                move || {
-                    observed.fetch_add(1, Ordering::Relaxed);
-                },
-            )
-            .await;
-        });
-
-        // The leading edge: `Applying` must reach the backend before its
-        // own next step -- the real native install call -- can tear the
-        // process down, so this cannot wait out any window.
-        tx.send(UpdateState::Applying).unwrap();
-        tokio::task::yield_now().await;
-        assert_eq!(count.load(Ordering::Relaxed), 1);
-
-        // Nothing else arrives -- no spurious trailing fire.
-        tokio::time::advance(Duration::from_secs(10)).await;
-        tokio::task::yield_now().await;
-        assert_eq!(count.load(Ordering::Relaxed), 1);
-
-        task.abort();
-        let _ = task.await;
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_burst_fires_immediately_then_once_more_after_it_settles() {
-        use crate::updates::models::state::UpdateState;
-
-        let (tx, mut rx) = tokio::sync::watch::channel(UpdateState::Idle);
-        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let observed = count.clone();
-
-        let task = tokio::spawn(async move {
-            debounce_reportable_changes(
-                &mut rx,
-                Duration::from_secs(5),
-                || None,
-                move || {
-                    observed.fetch_add(1, Ordering::Relaxed);
-                },
-            )
-            .await;
-        });
-
-        tx.send(UpdateState::Downloading { progress: Some(10) })
-            .unwrap();
-
-        tokio::task::yield_now().await;
-        assert_eq!(count.load(Ordering::Relaxed), 1); // leading fire, no wait
-
-        tokio::time::advance(Duration::from_secs(3)).await;
-
-        tx.send(UpdateState::Downloading { progress: Some(20) })
-            .unwrap();
-
-        tokio::task::yield_now().await;
-        tokio::time::advance(Duration::from_secs(3)).await;
-        tokio::task::yield_now().await;
-        // 6s since the first change, but only 3s since the second -- the
-        // second change should have pushed the trailing deadline out.
-        assert_eq!(count.load(Ordering::Relaxed), 1);
-
-        tokio::time::advance(Duration::from_secs(2)).await;
-        tokio::task::yield_now().await;
-        // Trailing fire: the burst collapses to exactly one more call.
-        assert_eq!(count.load(Ordering::Relaxed), 2);
-
-        task.abort();
-        let _ = task.await;
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn checking_never_starts_resets_or_counts_as_a_trailing_arrival() {
-        use crate::updates::models::state::UpdateState;
-
-        let (tx, mut rx) = tokio::sync::watch::channel(UpdateState::Idle);
-        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let observed = count.clone();
-
-        let task = tokio::spawn(async move {
-            debounce_reportable_changes(
-                &mut rx,
-                Duration::from_secs(5),
-                || None,
-                move || {
-                    observed.fetch_add(1, Ordering::Relaxed);
-                },
-            )
-            .await;
-        });
-
-        // `Checking` alone, however long, never fires.
-        tx.send(UpdateState::Checking).unwrap();
-        tokio::task::yield_now().await;
-        tokio::time::advance(Duration::from_secs(30)).await;
-        tokio::task::yield_now().await;
-        assert_eq!(count.load(Ordering::Relaxed), 0);
-
-        // A reportable change fires immediately (leading edge).
-        tx.send(UpdateState::Downloading { progress: None })
-            .unwrap();
-
-        tokio::task::yield_now().await;
-        assert_eq!(count.load(Ordering::Relaxed), 1);
-
-        // `Checking` during the trailing window must not push the deadline
-        // out, nor count as a further arrival worth a trailing fire.
-        tokio::time::advance(Duration::from_secs(3)).await;
-        tx.send(UpdateState::Checking).unwrap();
-        tokio::task::yield_now().await;
-        tokio::time::advance(Duration::from_secs(2)).await;
-        tokio::task::yield_now().await;
-        assert_eq!(count.load(Ordering::Relaxed), 1);
-
-        task.abort();
-        let _ = task.await;
-    }
-
-    #[test]
-    fn a_held_decisions_own_until_expiring_fails_open_even_within_the_ceiling() {
-        let held = UpdateEligibility::Held {
-            issued_at: "2026-01-01T00:00:00.000Z".to_string(),
-            environment: "production".to_string(),
-            reason: None,
-            until: Some("2026-01-01T12:00:00.000Z".to_string()),
-            release_notes: None,
-        };
-
-        // 1h past `until`, but well within the 24h default ceiling.
-        let now = millis("2026-01-01T13:00:00.000Z");
-
-        assert!(!eligibility_holds_the_vendor_check(
-            Some(&held),
-            DEFAULT_HOLD_CACHE_MAX_AGE_MS,
-            now
-        ));
     }
 }

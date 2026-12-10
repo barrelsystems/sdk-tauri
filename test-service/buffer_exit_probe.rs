@@ -67,7 +67,7 @@ pub async fn run_probe(mode: String, facts: Vec<FactObservation>) -> serde_json:
 pub async fn run_child(config: String) {
     let config: Config = serde_json::from_str(&config).expect("probe config");
 
-    test_service::runtime::configure(config.directory, "").expect("probe storage");
+    test_service::runtime::configure(config.directory).expect("probe storage");
 
     let app = tauri::test::mock_builder()
         .barrel_kit(InitConfig {
