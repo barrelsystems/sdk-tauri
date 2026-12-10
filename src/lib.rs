@@ -17,8 +17,6 @@ use tauri::{plugin::TauriPlugin, Manager, RunEvent, Runtime};
 
 use updates::runtime::{bootstrap, finish_quit_deferral, handle_window_event, shared_for};
 
-const MAX_HOLD_CACHE_MAX_AGE_MS: u64 = 7 * 24 * 60 * 60 * 1000;
-
 pub use errors::BarrelConfigError;
 pub use init_config::InitConfig;
 /// Bundles `base_url`/`project_token`/`installation_id` for the protocol
@@ -71,10 +69,6 @@ fn plugin<R: Runtime>(config: InitConfig) -> TauriPlugin<R> {
                 )));
             }
 
-            if let Err(err) = validate_hold_cache_max_age(config.updates.hold_cache_max_age_ms) {
-                return Err(Box::new(err));
-            }
-
             let adapter = std::sync::Arc::new(updates::adapters::Adapter::new());
 
             app.manage(adapter.clone());
@@ -114,20 +108,6 @@ fn plugin<R: Runtime>(config: InitConfig) -> TauriPlugin<R> {
         .build()
 }
 
-fn validate_hold_cache_max_age(
-    hold_cache_max_age_ms: Option<u64>,
-) -> Result<(), BarrelConfigError> {
-    if let Some(ms) = hold_cache_max_age_ms {
-        if ms > MAX_HOLD_CACHE_MAX_AGE_MS {
-            return Err(BarrelConfigError::new(
-                "Barrel: init() config's `hold_cache_max_age_ms` must not exceed 7 days.",
-            ));
-        }
-    }
-
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,14 +126,6 @@ mod tests {
                 project_token: "  ".into(),
                 ..Default::default()
             },
-            InitConfig {
-                project_token: "cred".into(),
-                updates: crate::updates::Config {
-                    hold_cache_max_age_ms: Some(MAX_HOLD_CACHE_MAX_AGE_MS + 1),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
         ] {
             let result = tauri::test::mock_builder()
                 .plugin(plugin(config))
@@ -166,21 +138,6 @@ mod tests {
 
             assert!(error.to_string().contains("Barrel:"));
         }
-    }
-
-    #[test]
-    fn no_hold_cache_max_age_configured_passes() {
-        assert!(validate_hold_cache_max_age(None).is_ok());
-    }
-
-    #[test]
-    fn a_hold_cache_max_age_within_seven_days_passes() {
-        assert!(validate_hold_cache_max_age(Some(MAX_HOLD_CACHE_MAX_AGE_MS)).is_ok());
-    }
-
-    #[test]
-    fn a_hold_cache_max_age_above_seven_days_is_rejected() {
-        assert!(validate_hold_cache_max_age(Some(MAX_HOLD_CACHE_MAX_AGE_MS + 1)).is_err());
     }
 
     fn unused_temp_path() -> std::path::PathBuf {

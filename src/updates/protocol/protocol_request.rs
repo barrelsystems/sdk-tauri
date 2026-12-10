@@ -108,7 +108,7 @@ mod tests {
 
     #[tokio::test]
     async fn succeeds_on_a_valid_envelope() {
-        let body = json!({ "protocolVersion": 1, "updateEligibility": "{}", "signature": "sig" });
+        let body = json!({ "protocolVersion": 1 });
         let raw = http_ok(&body);
         let base_url = serve_once(Box::leak(raw.into_boxed_str())).await;
 
@@ -156,7 +156,7 @@ mod tests {
 
     #[tokio::test]
     async fn fails_open_on_an_unrecognized_protocol_version() {
-        let body = json!({ "protocolVersion": 99, "updateEligibility": "{}", "signature": "sig" });
+        let body = json!({ "protocolVersion": 99 });
         let raw = http_ok(&body);
         let base_url = serve_once(Box::leak(raw.into_boxed_str())).await;
 

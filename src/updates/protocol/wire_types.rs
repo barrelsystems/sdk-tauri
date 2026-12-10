@@ -141,19 +141,10 @@ impl From<&BufferedFact> for WireBufferedFact {
     }
 }
 
-/// The raw response to a check-in, before its signature is verified and
-/// `update_eligibility` is parsed into an `UpdateEligibility`.
+/// The raw response to a check-in. Successful responses acknowledge the
+/// current protocol version.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckInResponse {
     pub protocol_version: u32,
-    /// JSON-encoded `UpdateEligibility`, verified against `signature` before parsing.
-    pub update_eligibility: String,
-    /// Base64-encoded signature over `update_eligibility`'s raw bytes.
-    pub signature: String,
-    /// A key-rotation announcement: a new public key, signed by the key
-    /// this SDK currently trusts. Both absent when no rotation is in
-    /// flight -- additive, never required by a server with nothing to rotate.
-    pub next_public_key_pem: Option<String>,
-    pub next_public_key_signature: Option<String>,
 }

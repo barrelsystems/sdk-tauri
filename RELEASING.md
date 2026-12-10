@@ -46,11 +46,3 @@ the reviewed tag/package, then configure trusted publishing for
 `barrelsystems/sdk-tauri`, workflow `release.yml`, environment `release`.
 Subsequent releases use the short-lived token action, which revokes its token on exit.
 No permanent crates.io token belongs in the repository.
-
-Before publication, verify the public key in `src/updates/keys.rs` against the
-production signing identity. Consumers explicitly request beta versions.
-
-Set repository variable `EXPECTED_ELIGIBILITY_KEY_SHA256` to the independently
-verified production public key's DER SHA-256 fingerprint. This is public identity
-metadata, not a private signing key. Releases fail if it is absent or mismatched;
-do not populate it by blindly copying the source key being checked.

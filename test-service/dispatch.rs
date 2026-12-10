@@ -3,7 +3,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use tauri_plugin_barrel_kit::test_service;
-use tauri_plugin_barrel_kit::updates::protocol::pre_action_check::Stage;
+use tauri_plugin_barrel_kit::test_service::action::Stage;
 
 use crate::runtime::{DispatchState, ThreadRequest};
 use crate::wire_types::{AdapterCommand, ResultWrapper};
@@ -55,11 +55,6 @@ pub(crate) async fn dispatch_command(
         }).into_response(),
         AdapterCommand::ProbeBufferExit { mode, facts } => Json(ResultWrapper {
             result: crate::buffer_exit_probe::run_probe(mode, facts).await,
-        })
-        .into_response(),
-        AdapterCommand::GetUpdateEligibility => Json(ResultWrapper {
-            result: crate::runtime::snapshot(&state.app)
-                .and_then(|status| status.eligibility),
         })
         .into_response(),
         AdapterCommand::GetUpdateState => {

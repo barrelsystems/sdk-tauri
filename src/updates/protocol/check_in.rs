@@ -137,7 +137,7 @@ mod tests {
                     }
                 }
 
-                let body = r#"{"protocolVersion":1,"updateEligibility":"{}","signature":"sig"}"#;
+                let body = r#"{"protocolVersion":1}"#;
 
                 write!(
                     socket,
@@ -210,7 +210,7 @@ mod tests {
                 }
             }
 
-            let body = r#"{"protocolVersion":1,"updateEligibility":"{}","signature":"sig"}"#;
+            let body = r#"{"protocolVersion":1}"#;
 
             write!(
                 socket,

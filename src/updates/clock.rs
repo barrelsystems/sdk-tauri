@@ -1,9 +1,9 @@
+#[cfg(test)]
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
 /// RFC 3339 timestamp at the current instant, in UTC, always to
-/// millisecond precision -- the fixed shape every check-in/eligibility
-/// decision uses.
+/// millisecond precision -- the fixed shape every check-in uses.
 pub fn now_iso8601() -> String {
     format_fixed(OffsetDateTime::now_utc())
 }
@@ -23,13 +23,15 @@ fn format_fixed(dt: OffsetDateTime) -> String {
 
 /// Milliseconds since the Unix epoch, for comparing against a parsed
 /// `issuedAt`/`until` timestamp.
-pub fn now_epoch_millis() -> i64 {
+#[cfg(test)]
+fn now_epoch_millis() -> i64 {
     (OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64
 }
 
 /// Accept only the canonical UTC millisecond timestamp used on the wire, not every valid RFC
 /// 3339 spelling.
-pub fn parse_iso8601_to_epoch_millis(s: &str) -> Option<i64> {
+#[cfg(test)]
+fn parse_iso8601_to_epoch_millis(s: &str) -> Option<i64> {
     if s.len() != 24 || !s.ends_with('Z') || s.as_bytes().get(19) != Some(&b'.') {
         return None;
     }

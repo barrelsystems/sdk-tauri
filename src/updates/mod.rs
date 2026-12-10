@@ -4,12 +4,12 @@ pub(crate) mod adapters;
 pub(crate) mod attributes;
 pub(crate) mod cadence;
 pub(crate) mod clock;
+pub(crate) mod endpoints;
 pub(crate) mod env;
 pub(crate) mod error_taxonomy;
 pub(crate) mod host_control;
 pub(crate) mod internal_defects;
 pub(crate) mod jitter;
-pub(crate) mod keys;
 pub(crate) mod models;
 pub(crate) mod persistence;
 /// Wire helpers available to the development-only conformance service.
@@ -25,7 +25,6 @@ use std::sync::Arc;
 use tauri::{AppHandle, Runtime};
 
 pub use crate::updates::models::configuration::Config;
-pub use crate::updates::models::eligibility::UpdateEligibility as Eligibility;
 pub use crate::updates::models::failure::{
     FailureCategory, Phase, UpdateFailure as Failure, UpdateFailureMode as FailureMode,
 };
@@ -50,10 +49,9 @@ pub async fn download<R: Runtime>(app: &AppHandle<R>) -> Result<(), ActionError>
 pub(crate) async fn perform_download<R: Runtime>(
     shared: Arc<UpdateRuntime<R>>,
 ) -> Result<(), ActionError> {
-    let (base_url, trusted_key_pem) =
-        cadence::resolve_connection_fields(&shared.config, &shared.trusted_keys).await;
+    let base_url = cadence::resolve_base_url(&shared.config);
 
-    let ctx = shared.action_context(&base_url, &trusted_key_pem);
+    let ctx = shared.action_context(&base_url);
 
     shared
         .host_control
@@ -85,79 +83,7 @@ mod tests {
         let first = subscribe(app.handle()).unwrap();
 
         assert_eq!(first.borrow().state, State::Idle);
-        assert_eq!(first.borrow().eligibility, None);
         assert_eq!(first.borrow().last_error, None);
-
-        let held = Eligibility::Held {
-            issued_at: "2026-01-01T00:00:00Z".into(),
-            environment: "test".into(),
-            reason: None,
-            until: None,
-            release_notes: None,
-        };
-
-        adapter.set_eligibility(held.clone());
-        let mut late = subscribe(app.handle()).unwrap();
-
-        assert_eq!(late.borrow_and_update().eligibility, Some(held));
-        drop(first);
-
-        let unrestricted = Eligibility::Unrestricted {
-            issued_at: "2026-01-01T00:00:01Z".into(),
-            environment: "test".into(),
-            release_notes: None,
-        };
-
-        adapter.set_eligibility(unrestricted.clone());
-        assert!(late.has_changed().unwrap());
-        assert_eq!(late.borrow_and_update().eligibility, Some(unrestricted));
-    }
-
-    #[test]
-    fn a_verified_eligibilitys_release_notes_does_not_collide_with_the_adapters_own_state_release_notes(
-    ) {
-        use crate::updates::persistence::test_support::mock_app;
-
-        let app = tauri::test::mock_builder()
-            .build(tauri::test::mock_context(tauri::test::noop_assets()))
-            .unwrap();
-
-        let adapter = Arc::new(adapters::Adapter::new());
-
-        app.manage(adapter.clone());
-
-        let facts_app = mock_app();
-
-        let facts = crate::updates::persistence::buffered_facts::BufferedFactsStore::new(
-            facts_app.handle().clone(),
-        );
-
-        adapter.set_state(
-            &facts,
-            State::Available {
-                release_notes: Some("Adapter-sourced notes.".into()),
-            },
-        );
-
-        let eligible = Eligibility::Eligible {
-            issued_at: "2026-01-01T00:00:00Z".into(),
-            environment: "test".into(),
-            priority: None,
-            release_notes: Some("Backend-authored notes.".into()),
-        };
-
-        adapter.set_eligibility(eligible.clone());
-
-        let snapshot = subscribe(app.handle()).unwrap().borrow().clone();
-
-        assert_eq!(snapshot.eligibility, Some(eligible));
-
-        assert_eq!(
-            snapshot.state,
-            State::Available {
-                release_notes: Some("Adapter-sourced notes.".into())
-            }
-        );
     }
 
     #[tokio::test]

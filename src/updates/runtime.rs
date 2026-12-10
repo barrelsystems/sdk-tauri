@@ -3,9 +3,7 @@ use super::cadence::{send_check_in_now, start_cadence};
 use super::host_control::{ActionContext, HostControl};
 use super::persistence::buffered_facts::BufferedFactsStore;
 use super::persistence::installation_id::InstallationIdStore;
-use super::persistence::key_rotation::TrustedKeyStore;
 use super::persistence::version_expectation::VersionExpectationStore;
-use super::protocol::wire_types::BackendConnection;
 #[cfg(feature = "test-service")]
 use crate::test_service;
 use crate::InitConfig;
@@ -18,8 +16,6 @@ pub struct UpdateRuntime<R: Runtime> {
     pub client: reqwest::Client,
     pub adapter: Arc<Adapter>,
     pub facts: BufferedFactsStore<R>,
-    pub trusted_keys: TrustedKeyStore<R>,
-    pub trusted_key_path: std::path::PathBuf,
     pub version_expectations: VersionExpectationStore<R>,
     pub version_expectation_path: std::path::PathBuf,
     pub host_control: HostControl,
@@ -41,25 +37,12 @@ pub struct UpdateRuntime<R: Runtime> {
 }
 
 impl<R: Runtime> UpdateRuntime<R> {
-    /// Resolve the current connection fields before building the action
-    /// context, including any key rotation from the last check-in.
-    pub(crate) fn action_context<'a>(
-        &'a self,
-        base_url: &'a str,
-        trusted_key_pem: &'a str,
-    ) -> ActionContext<'a> {
+    /// Builds the action context used by a download/apply call.
+    pub(crate) fn action_context<'a>(&'a self, base_url: &'a str) -> ActionContext<'a> {
         ActionContext {
-            client: &self.client,
-            connection: BackendConnection {
-                base_url,
-                project_token: &self.config.project_token,
-                installation_id: &self.installation_id,
-            },
-            trusted_key_pem,
-            log: self.log.as_ref(),
             // This lazy future runs only before apply and bypasses the heartbeat
             // guard so an unrelated request cannot suppress it.
-            sync_before_apply: Box::pin(send_check_in_now(self, base_url, trusted_key_pem)),
+            sync_before_apply: Box::pin(send_check_in_now(self, base_url)),
         }
     }
 }
@@ -73,10 +56,9 @@ const SDK_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub(crate) async fn perform_apply<R: Runtime>(
     shared: Arc<UpdateRuntime<R>>,
 ) -> Result<(), super::ActionError> {
-    let (base_url, trusted_key_pem) =
-        super::cadence::resolve_connection_fields(&shared.config, &shared.trusted_keys).await;
+    let base_url = super::cadence::resolve_base_url(&shared.config);
 
-    let ctx = shared.action_context(&base_url, &trusted_key_pem);
+    let ctx = shared.action_context(&base_url);
 
     let result = shared
         .host_control
@@ -191,7 +173,6 @@ pub(crate) async fn bootstrap<R: Runtime>(
 
     let installation_id_path = data_dir.join("barrel-installation.json");
     let facts_path = data_dir.join("barrel-buffered-facts.json");
-    let trusted_key_path = data_dir.join("barrel-trusted-key.json");
     let version_expectation_path = data_dir.join("barrel-version-expectation.json");
 
     let installation_ids = InstallationIdStore::new(app.clone());
@@ -201,12 +182,6 @@ pub(crate) async fn bootstrap<R: Runtime>(
 
     facts.configure(&facts_path).await;
     facts.set_channel(config.updates.channel.as_deref().unwrap_or("stable"));
-
-    let trusted_keys = TrustedKeyStore::new(app.clone());
-
-    trusted_keys
-        .get_or_create(&trusted_key_path, super::keys::PUBLIC_ED25519_KEY_PEM)
-        .await;
 
     let version_expectations = VersionExpectationStore::new(app.clone());
 
@@ -231,8 +206,6 @@ pub(crate) async fn bootstrap<R: Runtime>(
         client,
         adapter,
         facts,
-        trusted_keys,
-        trusted_key_path,
         version_expectations,
         version_expectation_path,
         host_control: HostControl::new(),

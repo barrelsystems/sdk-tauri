@@ -9,7 +9,6 @@ use tokio::sync::Mutex as AsyncMutex;
 
 use self::error_map::map_updater_error;
 use crate::updates::error_taxonomy::build_failure_state;
-use crate::updates::models::eligibility::UpdateEligibility;
 use crate::updates::models::failure::{Phase, UpdateFailure, UpdateFailureMode};
 use crate::updates::models::state::UpdateState;
 use crate::updates::models::status::Status;
@@ -39,7 +38,6 @@ impl Adapter {
 
         let (status_tx, _) = tokio::sync::watch::channel(Status {
             state: UpdateState::Idle,
-            eligibility: None,
             last_error: None,
         });
 
@@ -89,21 +87,7 @@ impl Adapter {
         self.status_tx.borrow().last_error.clone()
     }
 
-    /// Whether an update is available and this installation is eligible
-    /// for it, per the backend's last verified decision. `None` before the
-    /// first successful check-in -- never a synthesized default.
-    pub fn eligibility(&self) -> Option<UpdateEligibility> {
-        self.status_tx.borrow().eligibility.clone()
-    }
-
-    /// Called once per verified check-in response -- see
-    /// `cadence::apply_check_in_response`.
-    pub(crate) fn set_eligibility(&self, eligibility: UpdateEligibility) {
-        self.status_tx
-            .send_modify(|status| status.eligibility = Some(eligibility));
-    }
-
-    /// Fires on every change to state, eligibility, or the last known
+    /// Fires on every change to state or the last known
     /// failure, as one combined stream -- what `updates::subscribe()`
     /// returns.
     pub fn subscribe_status(&self) -> tokio::sync::watch::Receiver<Status> {
@@ -371,7 +355,6 @@ mod tests {
             *local.borrow(),
             Status {
                 state: UpdateState::Checking,
-                eligibility: None,
                 last_error: None
             }
         );
@@ -409,7 +392,6 @@ mod tests {
             *rx.borrow(),
             Status {
                 state: UpdateState::Idle,
-                eligibility: None,
                 last_error: None
             }
         );
@@ -425,7 +407,6 @@ mod tests {
             *rx.borrow_and_update(),
             Status {
                 state: state.clone(),
-                eligibility: None,
                 last_error: Some(failure)
             }
         );
@@ -446,7 +427,6 @@ mod tests {
             *first.borrow_and_update(),
             Status {
                 state: state.clone(),
-                eligibility: None,
                 last_error: Some(failure.clone())
             }
         );
@@ -455,24 +435,21 @@ mod tests {
             *second.borrow_and_update(),
             Status {
                 state: state.clone(),
-                eligibility: None,
                 last_error: Some(failure)
             }
         );
     }
 
     #[test]
-    fn eligibility_and_last_error_start_at_none_before_either_ever_happens() {
+    fn last_error_starts_at_none_before_a_failure() {
         let adapter = Adapter::new();
 
-        assert_eq!(adapter.eligibility(), None);
         assert_eq!(adapter.last_error(), None);
 
         assert_eq!(
             adapter.subscribe_status().borrow().clone(),
             crate::updates::models::status::Status {
                 state: UpdateState::Idle,
-                eligibility: None,
                 last_error: None,
             }
         );
@@ -495,7 +472,6 @@ mod tests {
             *late.borrow(),
             Status {
                 state: state.clone(),
-                eligibility: None,
                 last_error: Some(failure.clone())
             }
         );
@@ -504,7 +480,6 @@ mod tests {
             adapter.subscribe_status().borrow().clone(),
             crate::updates::models::status::Status {
                 state,
-                eligibility: None,
                 last_error: Some(failure),
             }
         );
@@ -652,7 +627,6 @@ mod tests {
                 state: UpdateState::Available {
                     release_notes: Some("Fixed a thing.".to_string())
                 },
-                eligibility: None,
                 last_error: None
             }
         );

@@ -5,57 +5,24 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::Runtime;
 
 use crate::updates::adapters::Adapter;
-use crate::updates::models::eligibility::UpdateEligibility;
 use crate::updates::models::state::UpdateState;
 use crate::updates::persistence::buffered_facts::BufferedFactsStore;
 use crate::updates::persistence::version_expectation::VersionExpectationStore;
-use crate::updates::protocol::pre_action_check::{check_pre_action, PreActionCheckParams, Stage};
-use crate::updates::protocol::wire_types::BackendConnection;
 use crate::updates::ActionError;
 
-/// Everything a pre-action-check needs, bundled once per cadence tick
+/// Native action callbacks shared with the cadence runtime
 /// rather than threaded through as separate positional arguments.
 pub struct ActionContext<'a> {
-    pub client: &'a reqwest::Client,
-    pub connection: BackendConnection<'a>,
-    pub trusted_key_pem: &'a str,
-    pub log: &'a (dyn Fn(&str) + Send + Sync),
     /// Awaited inline before `Applying`'s real native install call --
     /// the one check-in that must land before the process can disappear.
     pub sync_before_apply: Pin<Box<dyn Future<Output = ()> + Send + Sync + 'a>>,
 }
 
-/// Gates every download and apply on a fresh `pre-action-check`, not just
-/// the cadence's own 30-minute eligibility decision -- a Hold placed since
-/// the last check-in must still land in time to stop either action.
+/// Serializes native update actions and records applying before installer handoff.
 pub struct HostControl {
     pending_install: AtomicBool,
     action_in_progress: AtomicBool,
     action_idle: tokio::sync::Notify,
-}
-
-/// A fresh pre-action-check for `stage`, gating the caller on whatever
-/// eligibility decision Barrel returns right now -- not the cadence's own
-/// cached one.
-async fn can_proceed(ctx: &ActionContext<'_>, adapter: &Adapter, stage: Stage) -> bool {
-    let eligibility = check_pre_action(
-        ctx.client,
-        PreActionCheckParams {
-            connection: ctx.connection,
-            stage,
-            trusted_key_pem: ctx.trusted_key_pem,
-        },
-        ctx.log,
-    )
-    .await;
-
-    let held = matches!(eligibility, Some(UpdateEligibility::Held { .. }));
-
-    if let Some(eligibility) = eligibility {
-        adapter.set_eligibility(eligibility);
-    }
-
-    !held
 }
 
 impl HostControl {
@@ -107,11 +74,10 @@ impl HostControl {
         }
     }
 
-    /// A host-triggered download is gated by a fresh eligibility check and its required
-    /// lifecycle state.
+    /// A download requires a native update to be available.
     pub async fn download_update<R: Runtime>(
         &self,
-        ctx: &ActionContext<'_>,
+        _ctx: &ActionContext<'_>,
         adapter: &Adapter,
         facts: &BufferedFactsStore<R>,
     ) -> Result<(), ActionError> {
@@ -119,10 +85,6 @@ impl HostControl {
 
         if !matches!(adapter.state(), UpdateState::Available { .. }) {
             return Err(ActionError::NoUpdateAvailable);
-        }
-
-        if !can_proceed(ctx, adapter, Stage::PreDownload).await {
-            return Err(ActionError::Held);
         }
 
         adapter.download_update(facts).await;
@@ -153,10 +115,6 @@ impl HostControl {
 
         if adapter.state() != UpdateState::Downloaded {
             return Err(ActionError::NothingDownloadedYet);
-        }
-
-        if !can_proceed(&ctx, adapter, Stage::PreApply).await {
-            return Err(ActionError::Held);
         }
 
         // Awaited, not fire-and-forget: a successful Windows install
@@ -212,19 +170,9 @@ mod tests {
     use crate::updates::persistence::test_support::mock_app;
 
     // An unreachable address, never actually dialed: every test here exercises
-    // only the guard clause that returns before `can_proceed`'s network call.
+    // only the guard clause that returns before any real adapter/network work.
     fn unreachable_ctx() -> ActionContext<'static> {
-        static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-
         ActionContext {
-            client: CLIENT.get_or_init(reqwest::Client::new),
-            connection: BackendConnection {
-                base_url: "http://127.0.0.1:0",
-                project_token: "unused",
-                installation_id: "unused",
-            },
-            trusted_key_pem: "unused",
-            log: &(|_: &str| {}),
             // Every test below hits a guard clause before this is ever
             // polled -- a real future is only needed past that point.
             sync_before_apply: Box::pin(async {}),
@@ -273,142 +221,6 @@ mod tests {
         // quiet no-op the caller can also tell wasn't a real apply.
         assert!(applied.is_err());
         assert_eq!(adapter.state(), UpdateState::Idle);
-    }
-
-    #[tokio::test]
-    async fn apply_update_is_denied_without_installing_when_a_fresh_check_finds_a_hold() {
-        use base64::{engine::general_purpose::STANDARD, Engine};
-        use ed25519_dalek::pkcs8::{spki::der::pem::LineEnding, EncodePublicKey};
-        use ed25519_dalek::{Signer, SigningKey};
-        use std::io::{Read, Write};
-
-        let signing_key = SigningKey::from_bytes(&[99; 32]);
-
-        let trusted_key_pem = signing_key
-            .verifying_key()
-            .to_public_key_pem(LineEnding::LF)
-            .unwrap();
-
-        let eligibility_json =
-            r#"{"type":"held","issuedAt":"2026-01-01T00:00:00.000Z","environment":"production"}"#;
-
-        let signature = STANDARD.encode(signing_key.sign(eligibility_json.as_bytes()).to_bytes());
-
-        let response_body = format!(
-            r#"{{"protocolVersion":1,"updateEligibility":{},"signature":"{}"}}"#,
-            serde_json::to_string(eligibility_json).unwrap(),
-            signature,
-        );
-
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let base_url = format!("http://{}", listener.local_addr().unwrap());
-        let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
-        let (release_tx, release_rx) = std::sync::mpsc::channel();
-
-        let server = std::thread::spawn(move || {
-            let (mut socket, _) = listener.accept().unwrap();
-
-            socket
-                .set_read_timeout(Some(std::time::Duration::from_secs(5)))
-                .unwrap();
-
-            let mut request = Vec::new();
-            let mut bytes = [0; 4096];
-
-            loop {
-                let count = socket.read(&mut bytes).unwrap();
-
-                assert!(count > 0);
-                request.extend_from_slice(&bytes[..count]);
-
-                if request.windows(4).any(|window| window == b"\r\n\r\n") {
-                    break;
-                }
-            }
-
-            let _ = entered_tx.send(());
-
-            release_rx
-                .recv_timeout(std::time::Duration::from_secs(5))
-                .unwrap();
-
-            write!(
-                socket,
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                response_body.len(),
-                response_body
-            )
-            .unwrap();
-        });
-
-        let host_control = HostControl::new();
-        let adapter = Adapter::new();
-        let app = mock_app();
-        let facts = BufferedFactsStore::new(app.handle().clone());
-
-        // Only `Adapter::set_state` can reach `Downloaded` outside a real
-        // download -- widened to `pub(crate)` for exactly this.
-        adapter.set_state(&facts, UpdateState::Downloaded);
-        let version_expectations = VersionExpectationStore::new(app.handle().clone());
-
-        let version_expectation_path =
-            std::env::temp_dir().join("unused-version-expectation-held.json");
-
-        let client = reqwest::Client::new();
-
-        let ctx = ActionContext {
-            client: &client,
-            connection: BackendConnection {
-                base_url: &base_url,
-                project_token: "cred",
-                installation_id: "install",
-            },
-            trusted_key_pem: &trusted_key_pem,
-            log: &(|_: &str| {}),
-            // Never polled -- `can_proceed`'s denial returns before it would be.
-            sync_before_apply: Box::pin(async {}),
-        };
-
-        let operation = host_control.apply_update(
-            ctx,
-            &adapter,
-            &facts,
-            &version_expectations,
-            &version_expectation_path,
-        );
-
-        tokio::pin!(operation);
-        tokio::select! {
-            result = &mut operation => panic!("authorization unexpectedly completed: {result:?}"),
-            _ = entered_rx => {}
-        }
-
-        let concurrent = host_control
-            .apply_update(
-                unreachable_ctx(),
-                &adapter,
-                &facts,
-                &version_expectations,
-                &version_expectation_path,
-            )
-            .await;
-
-        assert_eq!(concurrent, Err(ActionError::AlreadyInProgress));
-        release_tx.send(()).unwrap();
-        let applied = operation.await;
-
-        server.join().unwrap();
-
-        // A verified Hold leaves the update downloaded; quit coordination must still finish
-        // the requested application exit.
-        assert_eq!(applied, Err(ActionError::Held));
-
-        assert!(matches!(
-            adapter.subscribe_status().borrow().eligibility,
-            Some(UpdateEligibility::Held { .. })
-        ));
-
-        assert_eq!(adapter.state(), UpdateState::Downloaded);
     }
 
     #[tokio::test]

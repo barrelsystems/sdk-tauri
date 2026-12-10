@@ -26,10 +26,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Verify production public-key identity
-        env:
-          EXPECTED_ELIGIBILITY_KEY_SHA256: ${{ vars.EXPECTED_ELIGIBILITY_KEY_SHA256 }}
-        run: bash scripts/check-key.sh src/updates/keys.rs
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update

@@ -86,8 +86,6 @@ This SDK's resolved production and build dependency graph contains 479 third-par
 | dtoa-short | 0.3.5 | MPL-2.0 |
 | dunce | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
 | dyn-clone | 1.0.20 | MIT OR Apache-2.0 |
-| ed25519 | 3.0.0 | Apache-2.0 OR MIT |
-| ed25519-dalek | 3.0.0 | BSD-3-Clause |
 | embed-resource | 3.0.12 | MIT |
 | embed_plist | 1.2.2 | MIT OR Apache-2.0 |
 | equivalent | 1.0.3 | Apache-2.0 OR MIT |
