@@ -1,6 +1,6 @@
 [package]
 name = "tauri-plugin-barrel-kit"
-version = "0.1.0-beta.1"
+version = "0.1.0-beta.2"
 edition = "2021"
 description = "Barrel's release-intelligence SDK for Tauri apps."
 license = "Apache-2.0"
